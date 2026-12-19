@@ -10,7 +10,7 @@ AssemblyLoadContext.Default.Resolving += (ctx, name) =>
     foreach (var d in dirs) { var p = Path.Combine(d, name.Name + ".dll"); if (File.Exists(p)) return ctx.LoadFromAssemblyPath(p); }
     return null;
 };
-var asms = new[] { "RebirthCommon.Package", "RebirthClient.Common", "RebirthClient.Scenes", "FMODUnity", "Il2CppSystem.Net.Http", "Il2CppSystem" }
+var asms = new[] { "RebirthCommon.Package", "RebirthClient.Common", "RebirthClient.Scenes", "FMODUnity", "Il2CppSystem.Net.Http", "Il2CppSystem", "Cysharp.Net.Http.YetAnotherHttpHandler" }
     .Select(n => AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(dirs[0], n + ".dll"))).ToArray();
 const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 foreach (var full in args)

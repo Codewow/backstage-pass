@@ -27,13 +27,25 @@ internal static class Patches
         //    method never fires. Instead gate every HTTP request at HttpMessageInvoker.SendAsync and
         //    send anything score/tracking related to a dead local address while a custom song is active
         //    (the game then sees an ordinary network failure). If the gate can't be installed, add no songs.
-        var invoker = AccessTools.Method(typeof(Il2CppSystem.Net.Http.HttpMessageInvoker), "SendAsync");
-        if (invoker == null)
+        // Mono's HttpClient routes SendAsync -> SendAsyncWorker -> handler.SendAsync, so gate every layer.
+        var gates = new List<MethodBase>();
+        gates.AddRange(AccessTools.GetDeclaredMethods(typeof(Il2CppSystem.Net.Http.HttpClient))
+            .Where(m => (m.Name == "SendAsync" || m.Name == "SendAsyncWorker") && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(Il2CppSystem.Net.Http.HttpRequestMessage)));
+        gates.AddRange(AccessTools.GetDeclaredMethods(typeof(Cysharp.Net.Http.YetAnotherHttpHandler)).Where(m => m.Name == "SendAsync"));
+        gates.AddRange(AccessTools.GetDeclaredMethods(typeof(Il2CppSystem.Net.Http.HttpMessageInvoker)).Where(m => m.Name == "SendAsync"));
+        int gated = 0;
+        foreach (var g in gates)
         {
-            Plugin.L.LogError("Could not find HttpMessageInvoker.SendAsync - custom songs DISABLED to keep them off the online servers.");
+            try { h.Patch(g, prefix: new HarmonyMethod(typeof(Patches), nameof(HttpGatePrefix))); gated++; }
+            catch (Exception e) { Plugin.L.LogWarning($"HTTP gate on {g.DeclaringType?.Name}.{g.Name} failed: {e.Message}"); }
+        }
+        bool workerGated = gates.Any(g => g.Name == "SendAsyncWorker");
+        if (gated == 0 || !workerGated)
+        {
+            Plugin.L.LogError($"HTTP gate incomplete ({gated} hooks, worker={workerGated}) - custom songs DISABLED to keep them off the online servers.");
             return false;
         }
-        h.Patch(invoker, prefix: new HarmonyMethod(typeof(Patches), nameof(HttpGatePrefix)));
+        Plugin.L.LogInfo($"HTTP gate installed on {gated} methods");
         // Belt and braces: the original (inlined) entry points too.
         var gm = AccessTools.TypeByName("RebirthClient.Gameplay.GameplayManager");
         foreach (var n in new[] { "StartPerformanceServer", "EndPerformanceServer" })
