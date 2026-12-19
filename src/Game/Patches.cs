@@ -289,6 +289,7 @@ internal static class Patches
             __result = GameChart.Build(pc);
             try
             {
+                GameVenue.FillSections(__result, model.Sections.Select(x => (model.TickToUs(x.Tick), x.Name)).ToList());
                 var show = VenueMapper.Build(model, song);
                 GameVenue.Apply(__result, show);
                 Plugin.L.LogInfo($"[{song.Name}] venue show from {show.Source}: {show.Lighting.Count} lighting, {show.Moods.Count} moods, {show.Priorities.Count} focus, {show.CameraCuts.Count} camera cuts");

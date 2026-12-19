@@ -69,6 +69,7 @@ public static class VenueMapper
             else if (CameraFocus(t) is int focus)
             {
                 AddFlag(result.Priorities, us, focus);
+                result.CameraCuts.Add((us, Array.Empty<string>()));
             }
         }
 
@@ -88,6 +89,25 @@ public static class VenueMapper
                 if (cue != lastCue) { result.Lighting.Add((us, new[] { cue })); lastCue = cue; }
             }
         }
+        // ---- camera cuts: the game never cuts without them. Chart directions were added above;
+        //      otherwise cut every 8 beats and at each section start. ----
+        if (result.CameraCuts.Count == 0)
+        {
+            var cutTicks = new SortedSet<long>();
+            long step = 8L * m.Resolution;
+            for (long t = 0; t <= m.LastTick; t += step) cutTicks.Add(t);
+            foreach (var (tick, _) in m.Sections) cutTicks.Add(tick);
+            long lastUs = long.MinValue;
+            foreach (var tick in cutTicks)
+            {
+                long us = m.TickToUs(tick);
+                if (us - lastUs < 1_500_000) continue;   // no cuts closer than 1.5 s
+                result.CameraCuts.Add((us, Array.Empty<string>()));
+                lastUs = us;
+            }
+        }
+        result.CameraCuts.Sort((a, b) => a.Us.CompareTo(b.Us));
+
         result.Source = genLighting ? "sections" : "chart venue + sections";
         return result;
     }
@@ -225,7 +245,7 @@ public static class VenueMapper
         var root = doc.RootElement;
         var s = new VenueShow();
         Strings(root, "lighting", "cues", s.Lighting);
-        Strings(root, "cameraCuts", "cues", s.CameraCuts);
+        Strings(root, "cameraCuts", "cues", s.CameraCuts, allowEmpty: true);
         Strings(root, "triggers", "cues", s.Triggers);
         if (root.TryGetProperty("moods", out var moods))
             foreach (var e in moods.EnumerateArray())
@@ -242,14 +262,17 @@ public static class VenueMapper
 
     static long Us(JsonElement e) => (long)(e.GetProperty("timeMs").GetDouble() * 1000);
 
-    static void Strings(JsonElement root, string name, string field, List<(long, string[])> into)
+    // The game cuts the camera only on events whose cue list is EMPTY (non-empty camera cues are skipped),
+    // while an empty lighting cue list would crash it - so only camera cuts may be empty.
+    static void Strings(JsonElement root, string name, string field, List<(long, string[])> into, bool allowEmpty = false)
     {
         if (!root.TryGetProperty(name, out var arr)) return;
         foreach (var e in arr.EnumerateArray())
         {
-            if (!e.TryGetProperty(field, out var cues)) continue;
-            var list = cues.EnumerateArray().Select(c => c.GetString()).Where(c => !string.IsNullOrWhiteSpace(c)).ToArray();
-            if (list.Length > 0) into.Add((Us(e), list));
+            var list = e.TryGetProperty(field, out var cues) && cues.ValueKind == JsonValueKind.Array
+                ? cues.EnumerateArray().Select(c => c.GetString()).Where(c => !string.IsNullOrWhiteSpace(c)).ToArray()
+                : Array.Empty<string>();
+            if (list.Length > 0 || allowEmpty) into.Add((Us(e), list));
         }
     }
 

@@ -7,7 +7,8 @@ using BackstagePass.Library;
 namespace BackstagePass.Game;
 
 /// <summary>Registry of scanned custom songs, scanned once in the background at startup.</summary>
-internal static class CustomSongs
+/// <summary>Public so companion plugins (venue builder) can map a song id to its folder.</summary>
+public static class CustomSongs
 {
     static Task<List<CustomSong>> _scan;
     static Dictionary<string, CustomSong> _byId = new();
