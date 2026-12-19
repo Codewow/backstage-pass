@@ -51,6 +51,7 @@ public class ProcessedChart
     public ChartModel Model;
     public OutGuitar Guitar, Bass;
     public OutGuitar Pad5;          // 5-lane gamepad chart derived from a guitar part (lanes 1-5 = G R Y B O)
+    public OutGuitar Pad4;          // 4-lane gamepad chart: Pad5 compressed phrase by phrase (see ToPad4)
     public OutDrums Drums;
     public readonly List<(long Us, int Type)> Beats = new(); // 0 measure, 1 strong, 2 weak
     public readonly List<(long Tick, int Num, int DenExp, long MeasureTicks)> TimeSigs = new();
@@ -94,11 +95,12 @@ public static class ChartProcessor
         pc.Guitar = BuildGuitar(m, Part(opt.Lead, m.Guitar), hopo, susCut);
         pc.Bass = BuildGuitar(m, Part(opt.BassSlot, bassPart), hopo, susCut);
         pc.Drums = BuildDrums(m, m.Drums, opt);
-        if (opt.Pad == PartSource.Off) pc.Pad5 = new OutGuitar();
+        if (opt.Pad == PartSource.Off) pc.Pad5 = pc.Pad4 = new OutGuitar();
         else
         {
             var padPart = Part(opt.Pad, null) ?? new[] { m.Guitar, bassPart, m.Keys }.FirstOrDefault(g => g.HasNotes);
             pc.Pad5 = padPart == null ? new OutGuitar() : ToPad(BuildGuitar(m, padPart, hopo, susCut));
+            pc.Pad4 = ToPad4(pc.Pad5);
         }
 
         BuildTimeSigs(m, pc);
@@ -160,6 +162,101 @@ public static class ChartProcessor
         }
         return pad;
     }
+
+    /// <summary>
+    /// 4-lane gamepad chart from a 5-lane one. The game's 4 lanes stand for G R B O (no yellow), so a fixed
+    /// mapping would break riffs that use yellow. Instead the notes are split into runs that use at most 4
+    /// different frets, and each run's frets are mapped to lanes in order: higher frets stay higher, chords keep
+    /// their size and repeated notes stay repeated. When a run uses fewer than 4 frets, the lanes closest to the
+    /// frets' natural spots are used, keeping the up/down direction from the previous run's last note.
+    /// </summary>
+    public static OutGuitar ToPad4(OutGuitar pad5)
+    {
+        var pad = new OutGuitar();
+        pad.StarPower.AddRange(pad5.StarPower);
+        pad.Solos.AddRange(pad5.Solos);
+        for (int d = 0; d < 4; d++)
+        {
+            var from = pad5.Diffs[d]; var to = pad.Diffs[d];
+            var notes = from.Notes;
+            int i = 0; int prevLane = -1, prevFret = -1;
+            while (i < notes.Count)
+            {
+                // longest run starting at i using <= 4 distinct frets (a 5-fret chord alone loses yellow)
+                int used = 0, j = i;
+                while (j < notes.Count)
+                {
+                    int mask = notes[j].Mask == 31 ? 31 & ~4 : notes[j].Mask;
+                    if (BitCount(used | mask) > 4) break;
+                    used |= mask; j++;
+                }
+                if (j == i) j = i + 1;   // cannot happen (single masks have <= 4 frets after the rule above), but never loop
+                var map = LaneMap(used, prevFret, prevLane);
+                for (int k = i; k < j; k++)
+                {
+                    var n = notes[k];
+                    int src = n.Mask == 31 ? 31 & ~4 : n.Mask;
+                    byte mask = MapMask(src, map);
+                    var note = new OutGuitarNote { Tick = n.Tick, Us = n.Us, Mask = mask, Count = (byte)BitCount(mask), SustainIndex = to.Sustains.Count };
+                    for (int q = 0; q < n.SustainCount; q++)
+                    {
+                        var s = from.Sustains[n.SustainIndex + q];
+                        byte sm = MapMask(s.Mask & src, map);
+                        if (sm == 0) continue;
+                        to.Sustains.Add(new OutSustain { Mask = sm, Count = (byte)BitCount(sm), EndTick = s.EndTick, EndUs = s.EndUs });
+                        note.SustainCount++;
+                    }
+                    to.Notes.Add(note);
+                    prevFret = HighestBit(src); prevLane = HighestBit(mask);
+                }
+                i = j;
+            }
+        }
+        return pad;
+    }
+
+    // natural spot of each fret on a 4-lane pad: G R Y B O -> 0 1 1.5 2 3
+    static readonly double[] Natural = { 0, 1, 1.5, 2, 3 };
+
+    /// <summary>Order-preserving fret -> lane map (index = fret 0..4, -1 unused) for the frets in usedMask.</summary>
+    static int[] LaneMap(int usedMask, int prevFret, int prevLane)
+    {
+        var frets = new List<int>();
+        for (int f = 0; f < 5; f++) if ((usedMask & (1 << f)) != 0) frets.Add(f);
+        int[] best = null; double bestCost = double.MaxValue;
+        // every increasing choice of frets.Count lanes out of 4
+        for (int combo = 0; combo < 16; combo++)
+        {
+            if (BitCount(combo) != frets.Count) continue;
+            var lanes = new List<int>();
+            for (int l = 0; l < 4; l++) if ((combo & (1 << l)) != 0) lanes.Add(l);
+            double cost = 0;
+            for (int k = 0; k < frets.Count; k++) cost += Math.Abs(lanes[k] - Natural[frets[k]]);
+            if (prevFret >= 0 && frets.Count > 0)
+            {
+                // keep the direction from the previous note to this run's first-used frets
+                int f0 = frets[0], fN = frets[^1];
+                int l0 = lanes[0], lN = lanes[^1];
+                foreach (var (f, l) in new[] { (f0, l0), (fN, lN) })
+                    if (Math.Sign(f - prevFret) != Math.Sign(l - prevLane)) cost += 4;
+            }
+            if (cost < bestCost)
+            {
+                bestCost = cost; best = new[] { -1, -1, -1, -1, -1 };
+                for (int k = 0; k < frets.Count; k++) best[frets[k]] = lanes[k];
+            }
+        }
+        return best ?? new[] { 0, 1, 1, 2, 3 };
+    }
+
+    static byte MapMask(int fretMask, int[] map)
+    {
+        int m = 0;
+        for (int f = 0; f < 5; f++) if ((fretMask & (1 << f)) != 0 && map[f] >= 0) m |= 1 << map[f];
+        return (byte)m;
+    }
+
+    static int HighestBit(int m) { int h = -1; for (int b = 0; b < 8; b++) if ((m & (1 << b)) != 0) h = b; return h; }
 
     static OutGuitar BuildGuitar(ChartModel m, GuitarPart part, long hopoThreshold, long susCut)
     {

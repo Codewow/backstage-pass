@@ -306,7 +306,7 @@ internal static class Patches
                 if (!pc.Bass.Any) { Placeholders.Add(__result.FiveFretRhythm.Pointer); missing.Add("bass"); }
                 if (!pc.Drums.Any) { Placeholders.Add(__result.FourLaneDrums.Pointer); missing.Add("drums"); }
                 if (pc.Pad5 == null || !pc.Pad5.Any) { Placeholders.Add(__result.FiveLanePad.Pointer); missing.Add("5-lane pad"); }
-                Placeholders.Add(__result.FourLanePad.Pointer); missing.Add("4-lane pad");
+                if (pc.Pad4 == null || !pc.Pad4.Any) { Placeholders.Add(__result.FourLanePad.Pointer); missing.Add("4-lane pad"); }
                 Plugin.L.LogInfo($"[{song.Name}] placeholder (empty) parts: {string.Join(", ", missing)}; HTTP gate has seen {HttpSeen} requests");
             }
             Plugin.L.LogInfo($"[{song.Name}] chart loaded: guitar={pc.Guitar.Diffs[3].Notes.Count} bass={pc.Bass.Diffs[3].Notes.Count} drums={pc.Drums.Diffs[3].Count} notes (expert)");

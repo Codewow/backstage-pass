@@ -35,8 +35,8 @@ public static class ManifestBuilder
             diff["RhythmGuitar"] = Five(parts.Bass, "Strumming", "Tapping", "Chording");
             diff["Drums"] = s.HasDrums ? Radar(s.DiffDrums, "Beat", "Fills", "Kicks") : new JsonObject();
             diff["ProDrums"] = s.HasDrums ? Radar(s.DiffDrums, "Beat", "Fills", "Kicks") : new JsonObject();
-            diff["FourLanePad"] = new JsonObject();
             diff["FiveLanePad"] = Five(parts.Pad, "Sustains", "Chords", "Rhythms");
+            diff["FourLanePad"] = Five(parts.Pad, "Sustains", "Chords", "Rhythms");
 
             songsObj[s.Id] = new JsonObject
             {

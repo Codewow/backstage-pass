@@ -20,6 +20,7 @@ var manifest = ManifestBuilder.Build(songs, new HashSet<string> { "Rock", "Pop",
 Console.WriteLine($"Manifest {manifest.Length} bytes in {sw.ElapsedMilliseconds} ms");
 
 int ok = 0, fail = 0, empty = 0; long totalNotes = 0;
+long p4Notes = 0, p4ChordSizeKept = 0, p4Pairs = 0, p4ContourKept = 0, p4SameKept = 0, p4Same = 0;
 long padSongs = 0, padNotes = 0, padSrcNotes = 0, padOpensDropped = 0, padSus = 0; int padNoSource = 0;
 var problems = new List<string>();
 sw.Restart();
@@ -38,6 +39,33 @@ foreach (var s in songs)
         var padSrc = pc.Guitar.Any ? pc.Guitar : pc.Bass;
         padSrcNotes += padSrc.Diffs[3].Notes.Count; padNotes += pc.Pad5.Diffs[3].Notes.Count;
         padOpensDropped += padSrc.Diffs[3].Notes.Count(x => x.Mask == 1);
+        for (int dd = 0; dd < 4; dd++)
+        {
+            var d5 = pc.Pad5.Diffs[dd]; var d4 = pc.Pad4.Diffs[dd];
+            if (d4.Notes.Count != d5.Notes.Count) throw new Exception("4-lane note count differs");
+            int exp4 = 0;
+            for (int k = 0; k < d4.Notes.Count; k++)
+            {
+                var a = d4.Notes[k]; var b = d5.Notes[k];
+                if (a.Mask == 0 || a.Mask > 15) throw new Exception("bad 4-lane mask");
+                if (a.Tick != b.Tick) throw new Exception("4-lane tick differs");
+                if (a.SustainIndex != exp4) throw new Exception("4-lane sustain index");
+                exp4 += a.SustainCount;
+                if (dd == 3)
+                {
+                    p4Notes++;
+                    if (a.Count == b.Count || (b.Mask == 31 && a.Count == 4)) p4ChordSizeKept++;
+                    if (k > 0 && a.Count == 1 && b.Count == 1 && d5.Notes[k - 1].Count == 1)
+                    {
+                        int f0 = System.Numerics.BitOperations.Log2(d5.Notes[k - 1].Mask), f1 = System.Numerics.BitOperations.Log2(b.Mask);
+                        int l0 = System.Numerics.BitOperations.Log2(d4.Notes[k - 1].Mask), l1 = System.Numerics.BitOperations.Log2(a.Mask);
+                        if (f0 == f1) { p4Same++; if (l0 == l1) p4SameKept++; }
+                        else { p4Pairs++; if (Math.Sign(f1 - f0) == Math.Sign(l1 - l0)) p4ContourKept++; }
+                    }
+                }
+            }
+            if (exp4 != d4.Sustains.Count) throw new Exception("4-lane sustain count");
+        }
         foreach (var d in pc.Pad5.Diffs)
         {
             padSus += d.Sustains.Count;
@@ -63,6 +91,7 @@ foreach (var s in songs)
     catch (Exception e) { fail++; problems.Add($"FAIL {s.Folder}: {e.Message}"); }
 }
 Console.WriteLine($"Charts: ok={ok} fail={fail} emptyExpert={empty} notes={totalNotes} in {sw.ElapsedMilliseconds} ms");
+Console.WriteLine($"PAD4: expert notes={p4Notes}, chord size kept={100.0 * p4ChordSizeKept / Math.Max(1, p4Notes):F2}%, direction kept on fret changes={100.0 * p4ContourKept / Math.Max(1, p4Pairs):F2}% of {p4Pairs}, repeats kept={100.0 * p4SameKept / Math.Max(1, p4Same):F2}% of {p4Same}");
 Console.WriteLine($"PAD: songs with 5-lane pad={padSongs}, no guitar/bass={padNoSource}, expert pad notes={padNotes} of {padSrcNotes} source notes, open notes dropped={padOpensDropped}, pad sustains={padSus}");
 foreach (var p in problems.Take(25)) Console.WriteLine("  " + p);
 
