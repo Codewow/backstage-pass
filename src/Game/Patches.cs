@@ -31,8 +31,8 @@ internal static class Patches
         var gates = new List<MethodBase>();
         gates.AddRange(AccessTools.GetDeclaredMethods(typeof(Il2CppSystem.Net.Http.HttpClient))
             .Where(m => (m.Name == "SendAsync" || m.Name == "SendAsyncWorker") && m.GetParameters().FirstOrDefault()?.ParameterType == typeof(Il2CppSystem.Net.Http.HttpRequestMessage)));
-        gates.AddRange(AccessTools.GetDeclaredMethods(typeof(Cysharp.Net.Http.YetAnotherHttpHandler)).Where(m => m.Name == "SendAsync"));
-        gates.AddRange(AccessTools.GetDeclaredMethods(typeof(Il2CppSystem.Net.Http.HttpMessageInvoker)).Where(m => m.Name == "SendAsync"));
+        // (Not the handler's SendAsync: it throws synchronously on cancellation, and an exception crossing
+        //  an Il2CppInterop trampoline turns into a null Task for the caller.)
         int gated = 0;
         foreach (var g in gates)
         {
