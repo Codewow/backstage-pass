@@ -50,6 +50,7 @@ public static class MidiReader
                 case "PART GUITAR": case "T1 GEMS": ReadGuitar(m.Guitar, evs); break;
                 case "PART BASS": ReadGuitar(m.Bass, evs); break;
                 case "PART RHYTHM": ReadGuitar(m.Rhythm, evs); break;
+                case "PART KEYS": ReadGuitar(m.Keys, evs); break;
                 case "PART DRUMS": ReadDrums(m.Drums, evs); break;
                 case "EVENTS": ReadEvents(m, evs); break;
                 case "VENUE": ReadVenue(m, evs); break;

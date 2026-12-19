@@ -65,6 +65,7 @@ public static class ChartFileReader
                     "Single" => m.Guitar,
                     "DoubleBass" => m.Bass,
                     "DoubleRhythm" => m.Rhythm,
+                    "Keyboard" => m.Keys,
                     _ => null,
                 };
                 if (g != null) ReadGuitarLine(g, diff, tick, parts);

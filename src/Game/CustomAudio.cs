@@ -37,10 +37,14 @@ internal static class CustomAudio
         var core = RuntimeManager.CoreSystem.handle;
         var session = new Session { SongName = song.Name };
 
-        foreach (var (stem, files) in song.Stems)
+        var slots = Library.PartChoice.For(song);
+        var stems = Library.PartChoice.RouteStems(song, slots);
+        if (!ReferenceEquals(stems, song.Stems))
+            Plugin.L.LogInfo($"[{song.Name}] audio routed for lead={slots.Lead}, bass={slots.Bass}: " + string.Join(", ", stems.Select(kv => $"{kv.Key}<-{string.Join("+", kv.Value.Select(Path.GetFileNameWithoutExtension))}")));
+        foreach (var (stem, files) in stems)
         {
             if (excluded.Contains(stem)) continue;
-            var path = files.Count == 1 ? files[0] : StemMixer.Mix(core, files, Path.Combine(CacheDir, $"{song.Id}_{stem}.wav"));
+            var path = files.Count == 1 ? files[0] : StemMixer.Mix(core, files, Path.Combine(CacheDir, $"{song.Id}_{string.Join("_", files.Select(Path.GetFileNameWithoutExtension))}.wav"));
             if (path == null) continue;
             int r = Fmod.CreateSound(core, path, Fmod.MODE_CREATESTREAM | Fmod.MODE_2D | Fmod.MODE_LOOP_OFF | Fmod.MODE_ACCURATETIME, out var snd);
             if (r != 0 || snd == IntPtr.Zero) { Plugin.L.LogWarning($"[{song.Name}] could not open {Path.GetFileName(path)} for {stem} (FMOD error {r})"); continue; }

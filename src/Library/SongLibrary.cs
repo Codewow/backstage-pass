@@ -23,8 +23,8 @@ public class CustomSong
     public long LengthMs;
     public long PreviewStartMs;
     public long DelayMs;
-    public bool HasGuitar, HasBass, HasDrums;
-    public int DiffGuitar = -1, DiffBass = -1, DiffDrums = -1;
+    public bool HasGuitar, HasBass, HasDrums, HasKeys;
+    public int DiffGuitar = -1, DiffBass = -1, DiffDrums = -1, DiffKeys = -1;
     public readonly Dictionary<Stem, List<string>> Stems = new();
     public string AlbumArt;
 
@@ -79,9 +79,10 @@ public static class SongLibrary
         s.DiffGuitar = (int)s.IniLong("diff_guitar", -1);
         s.DiffBass = (int)Math.Max(s.IniLong("diff_bass", -1), s.IniLong("diff_rhythm", -1));
         s.DiffDrums = (int)s.IniLong("diff_drums", -1);
+        s.DiffKeys = (int)s.IniLong("diff_keys", -1);
 
         DetectInstruments(s);
-        if (!s.HasGuitar && !s.HasBass && !s.HasDrums) return null;
+        if (!s.HasGuitar && !s.HasBass && !s.HasDrums && !s.HasKeys) return null;
 
         FindStems(s);
         if (s.Stems.Count == 0) return null;
@@ -109,6 +110,7 @@ public static class SongLibrary
                     case "PART GUITAR": case "T1 GEMS": s.HasGuitar = true; break;
                     case "PART BASS": case "PART RHYTHM": s.HasBass = true; break;
                     case "PART DRUMS": s.HasDrums = true; break;
+                    case "PART KEYS": s.HasKeys = true; break;
                 }
             }
         }
@@ -121,12 +123,14 @@ public static class SongLibrary
                 if (l.EndsWith("Single]")) s.HasGuitar = true;
                 else if (l.EndsWith("DoubleBass]") || l.EndsWith("DoubleRhythm]")) s.HasBass = true;
                 else if (l.EndsWith("Drums]")) s.HasDrums = true;
+                else if (l.EndsWith("Keyboard]")) s.HasKeys = true;
             }
         }
         // An explicit -1 in song.ini means the part is not charted / not meant to be played.
         if (s.Ini.ContainsKey("diff_guitar") && s.DiffGuitar < 0) s.HasGuitar = false;
         if ((s.Ini.ContainsKey("diff_bass") || s.Ini.ContainsKey("diff_rhythm")) && s.DiffBass < 0) s.HasBass = false;
         if (s.Ini.ContainsKey("diff_drums") && s.DiffDrums < 0) s.HasDrums = false;
+        if (s.Ini.ContainsKey("diff_keys") && s.DiffKeys < 0) s.HasKeys = false;
     }
 
     static IEnumerable<string> MidiTrackNames(string path)

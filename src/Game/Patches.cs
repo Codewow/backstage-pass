@@ -246,9 +246,6 @@ internal static class Patches
         return native;
     }
 
-    /// <summary>Which part the 5-lane gamepad chart is made from (config General.GamepadChartFrom).</summary>
-    internal static PadSource PadFrom = PadSource.Guitar;
-
     static readonly HashSet<IntPtr> Placeholders = new();
 
     static bool SkipWhenCustomPrefix() => !PlayingCustom;
@@ -280,9 +277,10 @@ internal static class Patches
         try
         {
             var model = song.IsMidi ? MidiReader.Read(song.ChartPath) : ChartFileReader.Read(song.ChartPath);
+            var slots = PartChoice.For(song);
             var pc = ChartProcessor.Process(model, new ChartOptions
             {
-                Pad = PadFrom,
+                Lead = slots.Lead, BassSlot = slots.Bass, Pad = slots.Pad,
                 ProDrums = song.IniBool("pro_drums"),
                 FiveLaneDrums = song.IniBool("five_lane_drums") == true,
                 EighthNoteHopo = song.IniBool("eighthnote_hopo") == true,

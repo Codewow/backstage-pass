@@ -115,3 +115,35 @@ if (one != null)
     Console.WriteLine("  palettes used: " + string.Join(", ", cues.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}")));
     Console.WriteLine("  unmapped lighting keys: " + string.Join(", ", unknown.OrderByDescending(k => k.Value).Select(k => $"'{k.Key}'={k.Value}")));
 }
+
+// ---- keys as a source for the 5-fret slots ----
+{
+    var lib3 = SongLibrary.Scan(root, _ => { });
+    int keysSongs = 0, keysOnLead = 0, keysOnPad = 0, bad = 0; var routeSamples = new List<string>();
+    PartChoice.LeadSetting = PartSource.Keys; PartChoice.BassSetting = PartSource.Keys; PartChoice.PadSetting = PartSource.Keys;
+    foreach (var s in lib3)
+    {
+        if (!s.HasKeys) continue;
+        keysSongs++;
+        var slots = PartChoice.For(s);
+        var m = s.IsMidi ? MidiReader.Read(s.ChartPath) : ChartFileReader.Read(s.ChartPath);
+        var pc = ChartProcessor.Process(m, new ChartOptions { Lead = slots.Lead, BassSlot = slots.Bass, Pad = slots.Pad });
+        int keysExpert = m.Keys.Frets[3].Select(f => f.Tick).Distinct().Count();
+        if (slots.Lead == PartSource.Keys && pc.Guitar.Diffs[3].Notes.Count == keysExpert && keysExpert > 0) keysOnLead++;
+        else if (keysExpert > 0) { bad++; Console.WriteLine($"  KEYS MISMATCH {s.Name}: lead={slots.Lead} chart={pc.Guitar.Diffs[3].Notes.Count} keys={keysExpert}"); }
+        if (slots.Bass == PartSource.Keys) { bad++; Console.WriteLine($"  KEYS ON BOTH SLOTS {s.Name}"); }
+        if (pc.Pad5.Diffs[3].Notes.Count > 0) keysOnPad++;
+        var r = PartChoice.RouteStems(s, slots);
+        if (routeSamples.Count < 3) routeSamples.Add($"{s.Name}: " + string.Join(", ", r.Select(kv => $"{kv.Key}<-{string.Join("+", kv.Value.Select(System.IO.Path.GetFileNameWithoutExtension))}")));
+        // every original stem file must still be routed somewhere exactly once
+        var before = s.Stems.Values.SelectMany(x => x).OrderBy(x => x).ToList();
+        var after = r.Values.SelectMany(x => x).OrderBy(x => x).ToList();
+        if (!before.SequenceEqual(after)) { bad++; Console.WriteLine($"  ROUTE LOST/DUPED STEMS {s.Name}"); }
+    }
+    PartChoice.LeadSetting = PartSource.Guitar; PartChoice.BassSetting = PartSource.Bass; PartChoice.PadSetting = PartSource.Guitar;
+    Console.WriteLine($"\nKEYS: songs with keys={keysSongs}, lead slot plays keys={keysOnLead}, pad has notes={keysOnPad}, problems={bad}");
+    foreach (var x in routeSamples) Console.WriteLine("  route " + x);
+    // default settings route nothing
+    int moved = lib3.Count(s => !ReferenceEquals(PartChoice.RouteStems(s, PartChoice.For(s)), s.Stems));
+    Console.WriteLine($"  default settings: songs with re-routed audio={moved} (keys filling a missing guitar/bass part)");
+}

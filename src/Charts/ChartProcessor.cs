@@ -64,10 +64,12 @@ public class ChartOptions
     public long SustainCutoffTicks = -1;   // song.ini sustain_cutoff_threshold
     public bool? ProDrums;                 // song.ini pro_drums
     public bool FiveLaneDrums;             // song.ini five_lane_drums
-    public PadSource Pad = PadSource.Guitar; // which part the 5-lane gamepad chart is made from
+    // Which song part feeds each 5-fret slot (decided by Library.PartChoice; a missing part falls back to the slot's own).
+    public PartSource Lead = PartSource.Guitar, BassSlot = PartSource.Bass, Pad = PartSource.Guitar;
 }
 
-public enum PadSource { Off, Guitar, Bass }
+/// <summary>A 5-fret song part. Off = no chart (gamepad only).</summary>
+public enum PartSource { Guitar, Bass, Keys, Off }
 
 public static class ChartProcessor
 {
@@ -83,15 +85,21 @@ public static class ChartProcessor
             : m.IsMidi ? res / 3 + 1 : 65 * res / 192;
         long susCut = opt.SustainCutoffTicks >= 0 ? opt.SustainCutoffTicks * res / 480 : (m.IsMidi ? res / 3 : 0);
 
-        pc.Guitar = BuildGuitar(m, m.Guitar, hopo, susCut);
-        pc.Bass = BuildGuitar(m, m.Bass.HasNotes ? m.Bass : m.Rhythm, hopo, susCut);
-        pc.Drums = BuildDrums(m, m.Drums, opt);
-        pc.Pad5 = opt.Pad switch
+        GuitarPart bassPart = m.Bass.HasNotes ? m.Bass : m.Rhythm;
+        GuitarPart Part(PartSource p, GuitarPart natural)
         {
-            PadSource.Guitar => ToPad(pc.Guitar.Any ? pc.Guitar : pc.Bass),
-            PadSource.Bass => ToPad(pc.Bass.Any ? pc.Bass : pc.Guitar),
-            _ => new OutGuitar(),
-        };
+            var g = p switch { PartSource.Guitar => m.Guitar, PartSource.Bass => bassPart, PartSource.Keys => m.Keys, _ => null };
+            return g != null && g.HasNotes ? g : natural;
+        }
+        pc.Guitar = BuildGuitar(m, Part(opt.Lead, m.Guitar), hopo, susCut);
+        pc.Bass = BuildGuitar(m, Part(opt.BassSlot, bassPart), hopo, susCut);
+        pc.Drums = BuildDrums(m, m.Drums, opt);
+        if (opt.Pad == PartSource.Off) pc.Pad5 = new OutGuitar();
+        else
+        {
+            var padPart = Part(opt.Pad, null) ?? new[] { m.Guitar, bassPart, m.Keys }.FirstOrDefault(g => g.HasNotes);
+            pc.Pad5 = padPart == null ? new OutGuitar() : ToPad(BuildGuitar(m, padPart, hopo, susCut));
+        }
 
         BuildTimeSigs(m, pc);
         BuildBeats(m, pc);

@@ -78,7 +78,7 @@ public class ChartModel
     public readonly List<(long Tick, string Name)> Sections = new();
     /// <summary>Venue/lighting text events (brackets stripped), e.g. "lighting (chorus)", "coop_g_near".</summary>
     public readonly List<(long Tick, string Text)> VenueText = new();
-    public GuitarPart Guitar = new(), Bass = new(), Rhythm = new();
+    public GuitarPart Guitar = new(), Bass = new(), Rhythm = new(), Keys = new();
     public DrumPart Drums = new();
     public bool IsMidi;
     public long LastTick;
@@ -89,7 +89,7 @@ public class ChartModel
         if (Tempos.Count == 0 || Tempos[0].Tick != 0) Tempos.Insert(0, (0, 500000));
         TimeSigs.Sort((a, b) => a.Tick.CompareTo(b.Tick));
         if (TimeSigs.Count == 0 || TimeSigs[0].Tick != 0) TimeSigs.Insert(0, (0, 4, 2));
-        foreach (var p in new[] { Guitar, Bass, Rhythm })
+        foreach (var p in new[] { Guitar, Bass, Rhythm, Keys })
             foreach (var f in p.Frets) f.Sort((a, b) => a.Tick != b.Tick ? a.Tick.CompareTo(b.Tick) : a.Lane.CompareTo(b.Lane));
         foreach (var h in Drums.Hits) h.Sort((a, b) => a.Tick.CompareTo(b.Tick));
         Sections.Sort((a, b) => a.Tick.CompareTo(b.Tick));
