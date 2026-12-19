@@ -118,6 +118,7 @@ if (one != null)
     var unknown = new Dictionary<string, int>();
     var cues = new Dictionary<string, int>();
     int withVenue = 0, vfail = 0;
+    long totalCuts = 0; int noCuts = 0, closeCuts = 0;
     foreach (var s in lib2)
     {
         try
@@ -136,10 +137,13 @@ if (one != null)
             var show = VenueMapper.Build(m, s);
             srcCount[show.Source] = srcCount.GetValueOrDefault(show.Source) + 1;
             foreach (var (_, c) in show.Lighting) cues[c[0]] = cues.GetValueOrDefault(c[0]) + 1;
+            totalCuts += show.CameraCuts.Count; if (show.CameraCuts.Count == 0) noCuts++;
+            for (int k = 1; k < show.CameraCuts.Count; k++) if (show.CameraCuts[k].Us - show.CameraCuts[k - 1].Us < 1_000_000 && show.Source != "chart venue + sections") closeCuts++;
         }
         catch (Exception e) { if (vfail++ < 5) Console.WriteLine($"venue fail {s.Name}: {e.Message}"); }
     }
     Console.WriteLine($"\nVENUE: songs={lib2.Count} withVenueText={withVenue} fail={vfail}");
+    Console.WriteLine($"  camera cuts: total={totalCuts}, songs without cuts={noCuts}, generated cuts closer than 1 s={closeCuts}");
     foreach (var kv in srcCount) Console.WriteLine($"  source {kv.Key}: {kv.Value}");
     Console.WriteLine("  palettes used: " + string.Join(", ", cues.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}")));
     Console.WriteLine("  unmapped lighting keys: " + string.Join(", ", unknown.OrderByDescending(k => k.Value).Select(k => $"'{k.Key}'={k.Value}")));

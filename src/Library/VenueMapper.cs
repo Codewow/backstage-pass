@@ -97,7 +97,7 @@ public static class VenueMapper
             long step = 8L * m.Resolution;
             for (long t = 0; t <= m.LastTick; t += step) cutTicks.Add(t);
             foreach (var (tick, _) in m.Sections) cutTicks.Add(tick);
-            long lastUs = long.MinValue;
+            long lastUs = -10_000_000;   // (not long.MinValue: us - lastUs would overflow)
             foreach (var tick in cutTicks)
             {
                 long us = m.TickToUs(tick);
