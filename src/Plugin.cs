@@ -24,6 +24,10 @@ public class Plugin : BasePlugin
             "Folder containing Clone Hero songs (song.ini + notes.mid/notes.chart + audio). Scanned recursively.").Value;
         var enabled = Config.Bind("General", "Enabled", true, "Set to false to disable custom songs without uninstalling.").Value;
         if (!enabled) { L.LogInfo("Disabled in config."); return; }
+        var pad = Config.Bind("General", "GamepadChartFrom", Charts.PadSource.Guitar,
+            "Songs have no gamepad charts, so the 5-lane gamepad chart is made from this part (open notes are skipped). Off = no gamepad chart.").Value;
+        Game.Patches.PadFrom = pad;
+        Library.ManifestBuilder.PadFrom = pad;
 
         CustomAudio.CacheDir = Path.Combine(Paths.CachePath, "BackstagePass");
 

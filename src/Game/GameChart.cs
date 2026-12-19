@@ -57,6 +57,7 @@ internal static unsafe class GameChart
         if (pc.Guitar.Any) FillGuitar(chart.FiveFretGuitar, pc.Guitar);
         if (pc.Bass.Any) FillGuitar(chart.FiveFretRhythm, pc.Bass);
         if (pc.Drums.Any) FillDrums(chart.FourLaneDrums, pc.Drums);
+        if (pc.Pad5 != null && pc.Pad5.Any) FillPad(chart.FiveLanePad, pc.Pad5);
 
         long endUs = Math.Max(pc.NoteEndUs + 2_000_000, pc.Beats.Count > 0 ? pc.Beats[^1].Us : 0);
         chart._noteEndTime = new GMicro(pc.NoteEndUs);
@@ -85,6 +86,35 @@ internal static unsafe class GameChart
                 var s = src.Sustains[i];
                 *t = s.EndTick; *u = s.EndUs;
                 e[0] = s.Mask; e[1] = s.Count; e[2] = 0;
+            });
+        }
+    }
+
+    /// <summary>
+    /// GamePadTrack difficulties: PadNote { i32 laneMask; u8 laneCount; u8 sustainCount; pad; i32 sustainIndex } (12 bytes),
+    /// PadSustain { i32 laneMask } (4 bytes, stored at the sustain END time like guitar sustains).
+    /// </summary>
+    static void FillPad(object track, OutGuitar g)
+    {
+        FillRanges(P(track, "Powers"), g.StarPower);
+        FillRanges(P(track, "Solos"), g.Solos);
+        string[] names = { "Easy", "Medium", "Hard", "Expert" };
+        for (int d = 0; d < 4; d++)
+        {
+            var src = g.Diffs[d];
+            var diff = P(track, names[d]);
+            FillTimed(P(diff, "Notes"), 12, src.Notes.Count, (t, u, e, i) =>
+            {
+                var n = src.Notes[i];
+                *t = n.Tick; *u = n.Us;
+                *(int*)e = n.Mask; e[4] = n.Count; e[5] = n.SustainCount; e[6] = 0; e[7] = 0;
+                *(int*)(e + 8) = n.SustainIndex;
+            });
+            FillTimed(P(diff, "Sustains"), 4, src.Sustains.Count, (t, u, e, i) =>
+            {
+                var s = src.Sustains[i];
+                *t = s.EndTick; *u = s.EndUs;
+                *(int*)e = s.Mask;
             });
         }
     }

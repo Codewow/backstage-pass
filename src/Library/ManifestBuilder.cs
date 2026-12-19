@@ -1,3 +1,4 @@
+using BackstagePass.Charts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,7 +33,10 @@ public static class ManifestBuilder
             diff["Drums"] = s.HasDrums ? Radar(s.DiffDrums, "Beat", "Fills", "Kicks") : new JsonObject();
             diff["ProDrums"] = s.HasDrums ? Radar(s.DiffDrums, "Beat", "Fills", "Kicks") : new JsonObject();
             diff["FourLanePad"] = new JsonObject();
-            diff["FiveLanePad"] = new JsonObject();
+            int padDiff = PadFrom == PadSource.Bass ? (s.HasBass ? s.DiffBass : s.HasGuitar ? s.DiffGuitar : int.MinValue)
+                        : PadFrom == PadSource.Guitar ? (s.HasGuitar ? s.DiffGuitar : s.HasBass ? s.DiffBass : int.MinValue)
+                        : int.MinValue;
+            diff["FiveLanePad"] = padDiff != int.MinValue ? Radar(padDiff, "Sustains", "Chords", "Rhythms") : new JsonObject();
 
             songsObj[s.Id] = new JsonObject
             {
@@ -85,6 +89,9 @@ public static class ManifestBuilder
     }
 
     // Clone Hero difficulty 0..6 -> game's ~1..15 (Expert) radar scale.
+    /// <summary>Part the 5-lane gamepad chart is made from (must match the chart builder).</summary>
+    public static PadSource PadFrom = PadSource.Guitar;
+
     static JsonObject Radar(int chDiff, string a, string b, string c)
     {
         double expert = chDiff < 0 ? 7 : 1 + Math.Clamp(chDiff, 0, 6) * 2.2;

@@ -20,6 +20,7 @@ var manifest = ManifestBuilder.Build(songs, new HashSet<string> { "Rock", "Pop",
 Console.WriteLine($"Manifest {manifest.Length} bytes in {sw.ElapsedMilliseconds} ms");
 
 int ok = 0, fail = 0, empty = 0; long totalNotes = 0;
+long padSongs = 0, padNotes = 0, padSrcNotes = 0, padOpensDropped = 0, padSus = 0; int padNoSource = 0;
 var problems = new List<string>();
 sw.Restart();
 foreach (var s in songs)
@@ -32,6 +33,24 @@ foreach (var s in songs)
         totalNotes += n;
         if (n == 0) { empty++; problems.Add($"EMPTY expert: {s.Folder}"); }
         // sanity: monotonic time, sustain links
+        // gamepad chart (derived from guitar, falling back to bass)
+        if (pc.Pad5.Any) padSongs++; else padNoSource++;
+        var padSrc = pc.Guitar.Any ? pc.Guitar : pc.Bass;
+        padSrcNotes += padSrc.Diffs[3].Notes.Count; padNotes += pc.Pad5.Diffs[3].Notes.Count;
+        padOpensDropped += padSrc.Diffs[3].Notes.Count(x => x.Mask == 1);
+        foreach (var d in pc.Pad5.Diffs)
+        {
+            padSus += d.Sustains.Count;
+            int expect = 0;
+            foreach (var nt in d.Notes)
+            {
+                if (nt.Mask == 0 || nt.Mask > 31) throw new Exception("bad pad mask");
+                if (nt.SustainIndex != expect) throw new Exception("pad sustain index not contiguous");
+                expect += nt.SustainCount;
+            }
+            if (expect != d.Sustains.Count) throw new Exception("pad sustain count mismatch");
+            foreach (var su in d.Sustains) if (su.Mask == 0 || su.Mask > 31) throw new Exception("bad pad sustain mask");
+        }
         foreach (var g in new[] { pc.Guitar, pc.Bass })
             foreach (var d in g.Diffs)
             {
@@ -44,6 +63,7 @@ foreach (var s in songs)
     catch (Exception e) { fail++; problems.Add($"FAIL {s.Folder}: {e.Message}"); }
 }
 Console.WriteLine($"Charts: ok={ok} fail={fail} emptyExpert={empty} notes={totalNotes} in {sw.ElapsedMilliseconds} ms");
+Console.WriteLine($"PAD: songs with 5-lane pad={padSongs}, no guitar/bass={padNoSource}, expert pad notes={padNotes} of {padSrcNotes} source notes, open notes dropped={padOpensDropped}, pad sustains={padSus}");
 foreach (var p in problems.Take(25)) Console.WriteLine("  " + p);
 
 // Detailed look at one MIDI song for eyeballing.

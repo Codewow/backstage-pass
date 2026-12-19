@@ -50,6 +50,7 @@ public class ProcessedChart
 {
     public ChartModel Model;
     public OutGuitar Guitar, Bass;
+    public OutGuitar Pad5;          // 5-lane gamepad chart derived from a guitar part (lanes 1-5 = G R Y B O)
     public OutDrums Drums;
     public readonly List<(long Us, int Type)> Beats = new(); // 0 measure, 1 strong, 2 weak
     public readonly List<(long Tick, int Num, int DenExp, long MeasureTicks)> TimeSigs = new();
@@ -63,7 +64,10 @@ public class ChartOptions
     public long SustainCutoffTicks = -1;   // song.ini sustain_cutoff_threshold
     public bool? ProDrums;                 // song.ini pro_drums
     public bool FiveLaneDrums;             // song.ini five_lane_drums
+    public PadSource Pad = PadSource.Guitar; // which part the 5-lane gamepad chart is made from
 }
+
+public enum PadSource { Off, Guitar, Bass }
 
 public static class ChartProcessor
 {
@@ -82,6 +86,12 @@ public static class ChartProcessor
         pc.Guitar = BuildGuitar(m, m.Guitar, hopo, susCut);
         pc.Bass = BuildGuitar(m, m.Bass.HasNotes ? m.Bass : m.Rhythm, hopo, susCut);
         pc.Drums = BuildDrums(m, m.Drums, opt);
+        pc.Pad5 = opt.Pad switch
+        {
+            PadSource.Guitar => ToPad(pc.Guitar.Any ? pc.Guitar : pc.Bass),
+            PadSource.Bass => ToPad(pc.Bass.Any ? pc.Bass : pc.Guitar),
+            _ => new OutGuitar(),
+        };
 
         BuildTimeSigs(m, pc);
         BuildBeats(m, pc);
@@ -109,6 +119,38 @@ public static class ChartProcessor
         }
         r.Sort();
         return r;
+    }
+
+    /// <summary>
+    /// 5-lane gamepad chart from a processed guitar part. The game maps pad lanes to guitar frets as
+    /// guitarMask = padMask &lt;&lt; 1 (lanes 1-5 = G R Y B O), so the pad mask is the fret mask without the
+    /// open bit. The pad has no open lane and no strum/HOPO/tap, so open notes are dropped and styles ignored.
+    /// </summary>
+    public static OutGuitar ToPad(OutGuitar src)
+    {
+        var pad = new OutGuitar();
+        pad.StarPower.AddRange(src.StarPower);
+        pad.Solos.AddRange(src.Solos);
+        for (int d = 0; d < 4; d++)
+        {
+            var from = src.Diffs[d]; var to = pad.Diffs[d];
+            foreach (var n in from.Notes)
+            {
+                byte mask = (byte)(n.Mask >> 1);
+                if (mask == 0) continue;                       // open note
+                var note = new OutGuitarNote { Tick = n.Tick, Us = n.Us, Mask = mask, Count = (byte)BitCount(mask), SustainIndex = to.Sustains.Count };
+                for (int k = 0; k < n.SustainCount; k++)
+                {
+                    var s = from.Sustains[n.SustainIndex + k];
+                    byte sm = (byte)(s.Mask >> 1);
+                    if (sm == 0) continue;
+                    to.Sustains.Add(new OutSustain { Mask = sm, Count = (byte)BitCount(sm), EndTick = s.EndTick, EndUs = s.EndUs });
+                    note.SustainCount++;
+                }
+                to.Notes.Add(note);
+            }
+        }
+        return pad;
     }
 
     static OutGuitar BuildGuitar(ChartModel m, GuitarPart part, long hopoThreshold, long susCut)

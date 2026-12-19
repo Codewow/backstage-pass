@@ -80,7 +80,7 @@ internal static class Patches
         // 2c. Placeholder parts: an instrument the Clone Hero chart doesn't have (always vocals for now)
         //     would make the game refuse to spawn that player. Report those tracks of OUR chart as
         //     non-empty so the player gets an empty lane and the song still plays.
-        foreach (var tn in new[] { "RebirthCommon.Parsing.Vocals.VocalsTrack", "RebirthCommon.Parsing.Guitar.FiveFretTrack", "RebirthCommon.Parsing.Drums.FourLaneDrumTrack" })
+        foreach (var tn in new[] { "RebirthCommon.Parsing.Vocals.VocalsTrack", "RebirthCommon.Parsing.Guitar.FiveFretTrack", "RebirthCommon.Parsing.Drums.FourLaneDrumTrack", "RebirthCommon.Parsing.GamePad.GamePadTrack" })
         {
             var t = AccessTools.TypeByName(tn);
             var m = t == null ? null : AccessTools.Method(t, "IsEmpty", Type.EmptyTypes);
@@ -246,6 +246,9 @@ internal static class Patches
         return native;
     }
 
+    /// <summary>Which part the 5-lane gamepad chart is made from (config General.GamepadChartFrom).</summary>
+    internal static PadSource PadFrom = PadSource.Guitar;
+
     static readonly HashSet<IntPtr> Placeholders = new();
 
     static bool SkipWhenCustomPrefix() => !PlayingCustom;
@@ -279,6 +282,7 @@ internal static class Patches
             var model = song.IsMidi ? MidiReader.Read(song.ChartPath) : ChartFileReader.Read(song.ChartPath);
             var pc = ChartProcessor.Process(model, new ChartOptions
             {
+                Pad = PadFrom,
                 ProDrums = song.IniBool("pro_drums"),
                 FiveLaneDrums = song.IniBool("five_lane_drums") == true,
                 EighthNoteHopo = song.IniBool("eighthnote_hopo") == true,
@@ -303,6 +307,8 @@ internal static class Patches
                 if (!pc.Guitar.Any) { Placeholders.Add(__result.FiveFretGuitar.Pointer); missing.Add("guitar"); }
                 if (!pc.Bass.Any) { Placeholders.Add(__result.FiveFretRhythm.Pointer); missing.Add("bass"); }
                 if (!pc.Drums.Any) { Placeholders.Add(__result.FourLaneDrums.Pointer); missing.Add("drums"); }
+                if (pc.Pad5 == null || !pc.Pad5.Any) { Placeholders.Add(__result.FiveLanePad.Pointer); missing.Add("5-lane pad"); }
+                Placeholders.Add(__result.FourLanePad.Pointer); missing.Add("4-lane pad");
                 Plugin.L.LogInfo($"[{song.Name}] placeholder (empty) parts: {string.Join(", ", missing)}; HTTP gate has seen {HttpSeen} requests");
             }
             Plugin.L.LogInfo($"[{song.Name}] chart loaded: guitar={pc.Guitar.Diffs[3].Notes.Count} bass={pc.Bass.Diffs[3].Notes.Count} drums={pc.Drums.Diffs[3].Count} notes (expert)");
