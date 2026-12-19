@@ -23,17 +23,24 @@ internal static class Patches
 
     public static bool Apply(Harmony h)
     {
-        // 1. Safety first: if we cannot block online performance tracking, do not add any songs.
-        var gm = AccessTools.TypeByName("RebirthClient.Gameplay.GameplayManager");
-        var start = gm == null ? null : AccessTools.Method(gm, "StartPerformanceServer");
-        var end = gm == null ? null : AccessTools.Method(gm, "EndPerformanceServer");
-        if (start == null || end == null)
+        // 1. Safety first. The game inlines StartPerformanceServer's state machine, so a hook on that
+        //    method never fires. Instead gate every HTTP request at HttpMessageInvoker.SendAsync and
+        //    send anything score/tracking related to a dead local address while a custom song is active
+        //    (the game then sees an ordinary network failure). If the gate can't be installed, add no songs.
+        var invoker = AccessTools.Method(typeof(Il2CppSystem.Net.Http.HttpMessageInvoker), "SendAsync");
+        if (invoker == null)
         {
-            Plugin.L.LogError("Could not find GameplayManager.Start/EndPerformanceServer - custom songs DISABLED to keep them off the online servers.");
+            Plugin.L.LogError("Could not find HttpMessageInvoker.SendAsync - custom songs DISABLED to keep them off the online servers.");
             return false;
         }
-        h.Patch(start, prefix: new HarmonyMethod(typeof(Patches), nameof(BlockTrackingPrefix)));
-        h.Patch(end, prefix: new HarmonyMethod(typeof(Patches), nameof(BlockTrackingPrefix)));
+        h.Patch(invoker, prefix: new HarmonyMethod(typeof(Patches), nameof(HttpGatePrefix)));
+        // Belt and braces: the original (inlined) entry points too.
+        var gm = AccessTools.TypeByName("RebirthClient.Gameplay.GameplayManager");
+        foreach (var n in new[] { "StartPerformanceServer", "EndPerformanceServer" })
+        {
+            var m = gm == null ? null : AccessTools.Method(gm, n);
+            if (m != null) h.Patch(m, prefix: new HarmonyMethod(typeof(Patches), nameof(BlockTrackingPrefix)));
+        }
 
         // 2. Song list.
         var container = AccessTools.TypeByName("RebirthCommon.Song.SongContainer");
@@ -69,6 +76,12 @@ internal static class Patches
             else Plugin.L.LogWarning($"{tn}.IsEmpty not found; missing parts may not be playable");
         }
 
+        // 2d. The venue's lip-sync animation indexes lip-sync data every frame; custom songs have none.
+        var lip = AccessTools.TypeByName("RebirthClient.Venues.Common.LipSyncController");
+        var lipUpd = lip == null ? null : AccessTools.Method(lip, "ChartUpdate");
+        if (lipUpd != null) h.Patch(lipUpd, prefix: new HarmonyMethod(typeof(Patches), nameof(SkipWhenCustomPrefix)));
+        else Plugin.L.LogWarning("LipSyncController.ChartUpdate not found");
+
         // 3. Chart / audio / lip sync closures inside SongEntryExtensions (plain object returns -> safe to hook).
         var ext = AccessTools.TypeByName("RebirthClient.Common.Helpers.SongEntryExtensions");
         int hooked = 0;
@@ -100,6 +113,32 @@ internal static class Patches
         if (!PlayingCustom) return true;
         Plugin.L.LogInfo($"Custom song: skipped {__originalMethod.Name} (no online tracking / leaderboard upload)");
         return false;
+    }
+
+    public static int HttpSeen;
+    static readonly string[] BlockedWhileCustom = { "/track_stream", "/api/player/replay", "/api/player/stats", "/leaderboards/" };
+
+    static void HttpGatePrefix(Il2CppSystem.Net.Http.HttpRequestMessage request)
+    {
+        try
+        {
+            System.Threading.Interlocked.Increment(ref HttpSeen);
+            var uri = request?.RequestUri?.ToString();
+            if (uri == null) return;
+            bool block = uri.Contains("cs_", StringComparison.OrdinalIgnoreCase);
+            if (!block && PlayingCustom)
+                foreach (var b in BlockedWhileCustom)
+                    if (uri.Contains(b, StringComparison.OrdinalIgnoreCase)) { block = true; break; }
+            if (!block) return;
+            request.RequestUri = new Il2CppSystem.Uri("http://127.0.0.1:9/blocked-by-backstagepass");
+            Plugin.L.LogInfo($"Custom song: blocked online request {new Uri(uri).AbsolutePath}");
+        }
+        catch (Exception e)
+        {
+            Plugin.L.LogError("HTTP gate error: " + e.Message);
+            if (PlayingCustom)   // fail closed
+                try { request.RequestUri = new Il2CppSystem.Uri("http://127.0.0.1:9/blocked-by-backstagepass"); } catch { }
+        }
     }
 
     // ---------------- song list ----------------
@@ -196,6 +235,8 @@ internal static class Patches
 
     static readonly HashSet<IntPtr> Placeholders = new();
 
+    static bool SkipWhenCustomPrefix() => !PlayingCustom;
+
     static bool PlaceholderIsEmptyPrefix(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase __instance, ref bool __result)
     {
         bool hit;
@@ -241,7 +282,7 @@ internal static class Patches
                 if (!pc.Guitar.Any) { Placeholders.Add(__result.FiveFretGuitar.Pointer); missing.Add("guitar"); }
                 if (!pc.Bass.Any) { Placeholders.Add(__result.FiveFretRhythm.Pointer); missing.Add("bass"); }
                 if (!pc.Drums.Any) { Placeholders.Add(__result.FourLaneDrums.Pointer); missing.Add("drums"); }
-                Plugin.L.LogInfo($"[{song.Name}] placeholder (empty) parts: {string.Join(", ", missing)}");
+                Plugin.L.LogInfo($"[{song.Name}] placeholder (empty) parts: {string.Join(", ", missing)}; HTTP gate has seen {HttpSeen} requests");
             }
             Plugin.L.LogInfo($"[{song.Name}] chart loaded: guitar={pc.Guitar.Diffs[3].Notes.Count} bass={pc.Bass.Diffs[3].Notes.Count} drums={pc.Drums.Diffs[3].Count} notes (expert)");
         }
