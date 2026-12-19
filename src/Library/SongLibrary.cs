@@ -37,7 +37,8 @@ public static class SongLibrary
 {
     static readonly string[] AudioExts = { ".ogg", ".opus", ".mp3", ".wav" };
 
-    public static List<CustomSong> Scan(string root, Action<string> log)
+    /// <param name="idPrefix">Extra scan roots get a prefix so their song ids cannot collide with the main library.</param>
+    public static List<CustomSong> Scan(string root, Action<string> log, string idPrefix = "")
     {
         var songs = new List<CustomSong>();
         if (!Directory.Exists(root)) { log($"Songs folder not found: {root}"); return songs; }
@@ -46,7 +47,7 @@ public static class SongLibrary
         {
             try
             {
-                var s = Load(root, Path.GetDirectoryName(ini));
+                var s = Load(root, Path.GetDirectoryName(ini), idPrefix);
                 if (s != null) songs.Add(s);
             }
             catch (Exception e) { log($"Skipping {ini}: {e.Message}"); }
@@ -56,7 +57,7 @@ public static class SongLibrary
         return songs;
     }
 
-    static CustomSong Load(string root, string folder)
+    static CustomSong Load(string root, string folder, string idPrefix = "")
     {
         string mid = FindFile(folder, "notes.mid"), chart = FindFile(folder, "notes.chart");
         if (mid == null && chart == null) return null;
@@ -65,7 +66,7 @@ public static class SongLibrary
         ReadIni(Path.Combine(folder, "song.ini"), s.Ini);
 
         var rel = Path.GetRelativePath(root, folder).Replace('\\', '/').ToLowerInvariant();
-        s.Id = "cs_" + Fnv64(rel).ToString("x16");
+        s.Id = "cs_" + Fnv64(idPrefix + rel).ToString("x16");
 
         s.Name = Clean(s.IniValue("name")) ?? Path.GetFileName(folder);
         s.Artist = Clean(s.IniValue("artist")) ?? "Unknown Artist";

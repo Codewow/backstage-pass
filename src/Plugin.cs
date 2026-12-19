@@ -9,7 +9,7 @@ using BackstagePass.Game;
 
 namespace BackstagePass;
 
-[BepInPlugin(Guid, "Backstage Pass", "0.1.0")]
+[BepInPlugin(Guid, "Backstage Pass", "0.4.0")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.backstagepass";
@@ -36,7 +36,10 @@ public class Plugin : BasePlugin
         var h = new Harmony(Guid);
         if (!Game.Patches.Apply(h)) return;
         Game.VenueProbe.Apply(h);
-        CustomSongs.BeginScan(folder);
+        var extras = Config.Bind("General", "ExtraSongFolders", "",
+            "More song folders to scan, separated by ';'. The mod manager fills this in for song packs installed as mods.").Value
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        CustomSongs.BeginScan(folder, extras);
         L.LogInfo($"Custom songs enabled. Folder: {folder}");
     }
 }
