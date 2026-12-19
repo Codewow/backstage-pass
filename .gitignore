@@ -1,0 +1,14 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+*.log
+# never commit game files, interop assemblies, dumps or song data
+*.dll
+*.pac
+*.mid
+*.chart
+*.ogg
+*.opus
+*.bin
