@@ -47,6 +47,7 @@ public static class ChartFileReader
                 {
                     var text = val.Substring(1).Trim().Trim('"');
                     if (text.StartsWith("section ", StringComparison.OrdinalIgnoreCase)) m.Sections.Add((tick, text.Substring(8).Trim()));
+                    else if (text.StartsWith("lighting", StringComparison.OrdinalIgnoreCase)) m.VenueText.Add((tick, text.Trim('[', ']')));
                 }
                 continue;
             }

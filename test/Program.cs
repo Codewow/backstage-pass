@@ -61,3 +61,37 @@ if (one != null)
     Console.WriteLine($"drums expert notes={dr.Count} cymbalHits={dr.Count(d => (d.Lanes & 0xE0) != 0)} fills={pc.Drums.Activations.Count}");
     foreach (var d in dr.Take(8)) Console.WriteLine($"  t={d.Tick} us={d.Us} lanes={d.Lanes:X2} flags={d.Flags}");
 }
+
+// ---- venue mapping survey ----
+{
+    var lib2 = SongLibrary.Scan(root, _ => { });
+    var srcCount = new Dictionary<string, int>();
+    var unknown = new Dictionary<string, int>();
+    var cues = new Dictionary<string, int>();
+    int withVenue = 0, vfail = 0;
+    foreach (var s in lib2)
+    {
+        try
+        {
+            var m = s.IsMidi ? MidiReader.Read(s.ChartPath) : ChartFileReader.Read(s.ChartPath);
+            m.BuildTempoMap();
+            if (m.VenueText.Count > 0) withVenue++;
+            foreach (var (_, t) in m.VenueText)
+            {
+                var l = t.ToLowerInvariant();
+                if (!l.StartsWith("lighting")) continue;
+                int a = l.IndexOf('('), b = l.LastIndexOf(')');
+                var key = a >= 0 && b > a ? l.Substring(a + 1, b - a - 1).Trim() : "";
+                if (VenueMapper.MapLighting(key, "neutral") == null) unknown[key] = unknown.GetValueOrDefault(key) + 1;
+            }
+            var show = VenueMapper.Build(m, s);
+            srcCount[show.Source] = srcCount.GetValueOrDefault(show.Source) + 1;
+            foreach (var (_, c) in show.Lighting) cues[c[0]] = cues.GetValueOrDefault(c[0]) + 1;
+        }
+        catch (Exception e) { if (vfail++ < 5) Console.WriteLine($"venue fail {s.Name}: {e.Message}"); }
+    }
+    Console.WriteLine($"\nVENUE: songs={lib2.Count} withVenueText={withVenue} fail={vfail}");
+    foreach (var kv in srcCount) Console.WriteLine($"  source {kv.Key}: {kv.Value}");
+    Console.WriteLine("  palettes used: " + string.Join(", ", cues.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value}")));
+    Console.WriteLine("  unmapped lighting keys: " + string.Join(", ", unknown.OrderByDescending(k => k.Value).Select(k => $"'{k.Key}'={k.Value}")));
+}

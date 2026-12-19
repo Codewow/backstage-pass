@@ -52,6 +52,7 @@ public static class MidiReader
                 case "PART RHYTHM": ReadGuitar(m.Rhythm, evs); break;
                 case "PART DRUMS": ReadDrums(m.Drums, evs); break;
                 case "EVENTS": ReadEvents(m, evs); break;
+                case "VENUE": ReadVenue(m, evs); break;
             }
         }
         m.Normalize();
@@ -78,6 +79,17 @@ public static class MidiReader
             var s = Encoding.UTF8.GetString(e.Data).Trim().TrimStart('[').TrimEnd(']');
             if (s.StartsWith("section ", StringComparison.OrdinalIgnoreCase)) m.Sections.Add((e.Tick, s.Substring(8).Trim()));
             else if (s.StartsWith("prc_", StringComparison.OrdinalIgnoreCase)) m.Sections.Add((e.Tick, s.Substring(4).Replace('_', ' ')));
+            else if (s.StartsWith("lighting", StringComparison.OrdinalIgnoreCase)) m.VenueText.Add((e.Tick, s));
+        }
+    }
+
+    static void ReadVenue(ChartModel m, List<Ev> evs)
+    {
+        foreach (var e in evs)
+        {
+            if (e.Status != 0xFF || (e.A != 0x01 && e.A != 0x06 && e.A != 0x05)) continue;
+            var s = Encoding.UTF8.GetString(e.Data).Trim().TrimStart('[').TrimEnd(']').Trim();
+            if (s.Length > 0) m.VenueText.Add((e.Tick, s));
         }
     }
 

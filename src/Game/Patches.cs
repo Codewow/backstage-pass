@@ -287,6 +287,13 @@ internal static class Patches
             });
             if (song.DelayMs != 0) Plugin.L.LogWarning($"[{song.Name}] song.ini delay={song.DelayMs}ms is not applied yet");
             __result = GameChart.Build(pc);
+            try
+            {
+                var show = VenueMapper.Build(model, song);
+                GameVenue.Apply(__result, show);
+                Plugin.L.LogInfo($"[{song.Name}] venue show from {show.Source}: {show.Lighting.Count} lighting, {show.Moods.Count} moods, {show.Priorities.Count} focus, {show.CameraCuts.Count} camera cuts");
+            }
+            catch (Exception ve) { Plugin.L.LogWarning($"[{song.Name}] venue show skipped: {ve.Message}"); }
             lock (Placeholders)
             {
                 Placeholders.Clear();

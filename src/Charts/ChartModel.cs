@@ -76,6 +76,8 @@ public class ChartModel
     public readonly List<(long Tick, long UsPerQuarter)> Tempos = new();
     public readonly List<(long Tick, int Num, int DenExp)> TimeSigs = new();
     public readonly List<(long Tick, string Name)> Sections = new();
+    /// <summary>Venue/lighting text events (brackets stripped), e.g. "lighting (chorus)", "coop_g_near".</summary>
+    public readonly List<(long Tick, string Text)> VenueText = new();
     public GuitarPart Guitar = new(), Bass = new(), Rhythm = new();
     public DrumPart Drums = new();
     public bool IsMidi;
@@ -90,6 +92,8 @@ public class ChartModel
         foreach (var p in new[] { Guitar, Bass, Rhythm })
             foreach (var f in p.Frets) f.Sort((a, b) => a.Tick != b.Tick ? a.Tick.CompareTo(b.Tick) : a.Lane.CompareTo(b.Lane));
         foreach (var h in Drums.Hits) h.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+        Sections.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+        VenueText.Sort((a, b) => a.Tick.CompareTo(b.Tick));
     }
 
     // ---- tick -> microseconds ----

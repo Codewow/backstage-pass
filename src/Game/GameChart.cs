@@ -125,7 +125,7 @@ internal static unsafe class GameChart
     };
 
     /// <summary>Replaces the contents of a game NativeList&lt;T&gt; with raw elements.</summary>
-    static void FillList(object list, int elemSize, int count, Action<IntPtr, int> write)
+    internal static void FillList(object list, int elemSize, int count, Action<IntPtr, int> write)
     {
         var t = list.GetType();
         t.GetMethod("Clear").Invoke(list, null);
