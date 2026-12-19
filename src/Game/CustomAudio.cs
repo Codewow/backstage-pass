@@ -140,64 +140,70 @@ internal static class StemMixer
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             PruneCache(Path.GetDirectoryName(outPath), 12);
 
-            var decoders = new List<(IntPtr Snd, int Channels, int Format)>();
+            // The game's fmodstudio.dll does not export Sound_ReadData, so decode each file fully into an
+            // FMOD sample (PCM in memory) and read it through Sound_Lock.
+            var srcs = new List<(IntPtr Snd, int Channels, bool Float, IntPtr Ptr, IntPtr Ptr2, uint Len, uint Len2, long Frames)>();
             float rate = 0;
-            foreach (var f in files)
+            try
             {
-                if (Fmod.CreateSound(core, f, Fmod.MODE_CREATESTREAM | Fmod.MODE_OPENONLY | Fmod.MODE_ACCURATETIME, out var snd) != 0) continue;
-                Fmod.SoundGetFormat(snd, out _, out int fmt, out int ch, out _);
-                Fmod.SoundGetDefaults(snd, out float fr, out _);
-                if ((fmt != Fmod.FORMAT_PCM16 && fmt != Fmod.FORMAT_PCMFLOAT) || ch < 1 || ch > 2 || (rate != 0 && Math.Abs(fr - rate) > 1))
+                foreach (var f in files)
                 {
-                    Plugin.L.LogWarning($"mix: skipping {Path.GetFileName(f)} (format {fmt}, {ch}ch, {fr}Hz)");
-                    Fmod.SoundRelease(snd);
-                    continue;
-                }
-                rate = fr;
-                decoders.Add((snd, ch, fmt));
-            }
-            if (decoders.Count == 0) return files[0];
-
-            const int Frames = 16384;
-            var acc = new float[Frames * 2];
-            var buf = new byte[Frames * 2 * 4];
-            using (var fs = new FileStream(outPath + ".tmp", FileMode.Create, FileAccess.Write))
-            using (var w = new BinaryWriter(fs))
-            {
-                WriteWavHeader(w, (int)rate, 0);
-                long frames = 0;
-                var handle = GCHandle.Alloc(buf, GCHandleType.Pinned);
-                try
-                {
-                    while (true)
+                    if (Fmod.CreateSound(core, f, Fmod.MODE_2D | Fmod.MODE_LOOP_OFF, out var snd) != 0) continue;
+                    Fmod.SoundGetFormat(snd, out _, out int fmt, out int ch, out _);
+                    Fmod.SoundGetDefaults(snd, out float fr, out _);
+                    bool isFloat = fmt == Fmod.FORMAT_PCMFLOAT;
+                    if ((fmt != Fmod.FORMAT_PCM16 && !isFloat) || ch < 1 || ch > 2 || (rate != 0 && Math.Abs(fr - rate) > 1))
                     {
-                        Array.Clear(acc);
-                        int maxFrames = 0;
-                        foreach (var (snd, ch, fmt) in decoders)
+                        Plugin.L.LogWarning($"mix: skipping {Path.GetFileName(f)} (format {fmt}, {ch}ch, {fr}Hz)");
+                        Fmod.SoundRelease(snd);
+                        continue;
+                    }
+                    Fmod.SoundGetLength(snd, out uint bytes, Fmod.TIMEUNIT_PCMBYTES);
+                    if (Fmod.SoundLock(snd, 0, bytes, out var p1, out var p2, out uint l1, out uint l2) != 0)
+                    {
+                        Plugin.L.LogWarning($"mix: could not lock {Path.GetFileName(f)}");
+                        Fmod.SoundRelease(snd);
+                        continue;
+                    }
+                    rate = fr;
+                    int bpf = ch * (isFloat ? 4 : 2);
+                    srcs.Add((snd, ch, isFloat, p1, p2, l1, l2, (l1 + (long)l2) / bpf));
+                }
+                if (srcs.Count == 0) return files[0];
+
+                long total = srcs.Max(x => x.Frames);
+                using var fs = new FileStream(outPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+                using var w = new BinaryWriter(fs);
+                WriteWavHeader(w, (int)rate, total);
+                const int Chunk = 16384;
+                var outBuf = new short[Chunk * 2];
+                var outBytes = new byte[Chunk * 4];
+                unsafe
+                {
+                    for (long start = 0; start < total; start += Chunk)
+                    {
+                        int n = (int)Math.Min(Chunk, total - start);
+                        for (int i = 0; i < n; i++)
                         {
-                            int bytesPerFrame = ch * (fmt == Fmod.FORMAT_PCMFLOAT ? 4 : 2);
-                            Fmod.SoundReadData(snd, handle.AddrOfPinnedObject(), (uint)(Frames * bytesPerFrame), out uint read);
-                            int n = (int)(read / bytesPerFrame);
-                            maxFrames = Math.Max(maxFrames, n);
-                            for (int i = 0; i < n; i++)
-                                for (int c = 0; c < 2; c++)
-                                {
-                                    int sc = ch == 1 ? 0 : c;
-                                    float v = fmt == Fmod.FORMAT_PCMFLOAT
-                                        ? BitConverter.ToSingle(buf, (i * ch + sc) * 4)
-                                        : BitConverter.ToInt16(buf, (i * ch + sc) * 2) / 32768f;
-                                    acc[i * 2 + c] += v;
-                                }
+                            float l = 0, r = 0;
+                            foreach (var x in srcs)
+                            {
+                                long fi = start + i;
+                                if (fi >= x.Frames) continue;
+                                l += Sample(x, fi, 0);
+                                r += Sample(x, fi, x.Channels == 1 ? 0 : 1);
+                            }
+                            outBuf[i * 2] = (short)Math.Clamp((int)(l * 32767f), short.MinValue, short.MaxValue);
+                            outBuf[i * 2 + 1] = (short)Math.Clamp((int)(r * 32767f), short.MinValue, short.MaxValue);
                         }
-                        if (maxFrames == 0) break;
-                        for (int i = 0; i < maxFrames * 2; i++)
-                            w.Write((short)Math.Clamp((int)(acc[i] * 32767f), short.MinValue, short.MaxValue));
-                        frames += maxFrames;
+                        Buffer.BlockCopy(outBuf, 0, outBytes, 0, n * 4);
+                        w.Write(outBytes, 0, n * 4);
                     }
                 }
-                finally { handle.Free(); foreach (var d in decoders) Fmod.SoundRelease(d.Snd); }
-                w.Seek(0, SeekOrigin.Begin);
-                WriteWavHeader(w, (int)rate, frames);
+            }
+            finally
+            {
+                foreach (var x in srcs) { Fmod.SoundUnlock(x.Snd, x.Ptr, x.Ptr2, x.Len, x.Len2); Fmod.SoundRelease(x.Snd); }
             }
             File.Move(outPath + ".tmp", outPath, true);
             return outPath;
@@ -207,6 +213,14 @@ internal static class StemMixer
             Plugin.L.LogWarning($"mix failed ({e.Message}); using {Path.GetFileName(files[0])} only");
             return files[0];
         }
+    }
+
+    static unsafe float Sample((IntPtr Snd, int Channels, bool Float, IntPtr Ptr, IntPtr Ptr2, uint Len, uint Len2, long Frames) x, long frame, int channel)
+    {
+        int size = x.Float ? 4 : 2;
+        long off = (frame * x.Channels + channel) * size;
+        byte* p = off < x.Len ? (byte*)x.Ptr + off : (byte*)x.Ptr2 + (off - x.Len);
+        return x.Float ? *(float*)p : *(short*)p / 32768f;
     }
 
     static void WriteWavHeader(BinaryWriter w, int rate, long frames)

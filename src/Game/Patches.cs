@@ -58,6 +58,17 @@ internal static class Patches
         if (gsn != null) h.Patch(gsn, prefix: new HarmonyMethod(typeof(Patches), nameof(GetSongNodePrefix)));
         else Plugin.L.LogWarning("SongManager.GetSongNode not found");
 
+        // 2c. Placeholder parts: an instrument the Clone Hero chart doesn't have (always vocals for now)
+        //     would make the game refuse to spawn that player. Report those tracks of OUR chart as
+        //     non-empty so the player gets an empty lane and the song still plays.
+        foreach (var tn in new[] { "RebirthCommon.Parsing.Vocals.VocalsTrack", "RebirthCommon.Parsing.Guitar.FiveFretTrack", "RebirthCommon.Parsing.Drums.FourLaneDrumTrack" })
+        {
+            var t = AccessTools.TypeByName(tn);
+            var m = t == null ? null : AccessTools.Method(t, "IsEmpty", Type.EmptyTypes);
+            if (m != null) h.Patch(m, prefix: new HarmonyMethod(typeof(Patches), nameof(PlaceholderIsEmptyPrefix)));
+            else Plugin.L.LogWarning($"{tn}.IsEmpty not found; missing parts may not be playable");
+        }
+
         // 3. Chart / audio / lip sync closures inside SongEntryExtensions (plain object returns -> safe to hook).
         var ext = AccessTools.TypeByName("RebirthClient.Common.Helpers.SongEntryExtensions");
         int hooked = 0;
@@ -183,6 +194,17 @@ internal static class Patches
         return native;
     }
 
+    static readonly HashSet<IntPtr> Placeholders = new();
+
+    static bool PlaceholderIsEmptyPrefix(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase __instance, ref bool __result)
+    {
+        bool hit;
+        lock (Placeholders) hit = __instance != null && Placeholders.Contains(__instance.Pointer);
+        if (!hit) return true;
+        __result = false;
+        return false;
+    }
+
     static bool GetSongNodePrefix(string id, ref RebirthClient.Common.Song.SongNode __result)
     {
         if (id == null || !id.StartsWith("cs_")) return true;
@@ -211,6 +233,16 @@ internal static class Patches
             });
             if (song.DelayMs != 0) Plugin.L.LogWarning($"[{song.Name}] song.ini delay={song.DelayMs}ms is not applied yet");
             __result = GameChart.Build(pc);
+            lock (Placeholders)
+            {
+                Placeholders.Clear();
+                var missing = new List<string> { "vocals" };
+                Placeholders.Add(__result.LeadVocals.Pointer);
+                if (!pc.Guitar.Any) { Placeholders.Add(__result.FiveFretGuitar.Pointer); missing.Add("guitar"); }
+                if (!pc.Bass.Any) { Placeholders.Add(__result.FiveFretRhythm.Pointer); missing.Add("bass"); }
+                if (!pc.Drums.Any) { Placeholders.Add(__result.FourLaneDrums.Pointer); missing.Add("drums"); }
+                Plugin.L.LogInfo($"[{song.Name}] placeholder (empty) parts: {string.Join(", ", missing)}");
+            }
             Plugin.L.LogInfo($"[{song.Name}] chart loaded: guitar={pc.Guitar.Diffs[3].Notes.Count} bass={pc.Bass.Diffs[3].Notes.Count} drums={pc.Drums.Diffs[3].Count} notes (expert)");
         }
         catch (Exception e)
