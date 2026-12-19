@@ -29,6 +29,7 @@ public class Plugin : BasePlugin
 
         var h = new Harmony(Guid);
         if (!Game.Patches.Apply(h)) return;
+        Game.VenueProbe.Apply(h);
         CustomSongs.BeginScan(folder);
         L.LogInfo($"Custom songs enabled. Folder: {folder}");
     }

@@ -105,7 +105,8 @@ internal static class Patches
                     : m.ReturnType == typeof(LipSyncData) && m.Name.Contains("LoadLipSync") ? nameof(LipSyncPrefix)
                     : null;
                 if (prefix == null) continue;
-                h.Patch(m, prefix: new HarmonyMethod(typeof(Patches), prefix));
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Patches), prefix),
+                    postfix: prefix == nameof(ChartPrefix) ? new HarmonyMethod(typeof(Patches), nameof(ChartPostfix)) : null);
                 hooked++;
             }
         if (hooked < 3) Plugin.L.LogWarning($"Only {hooked}/3 load hooks found");
@@ -305,6 +306,8 @@ internal static class Patches
         }
         return false;
     }
+
+    static void ChartPostfix(GChart __result) => VenueProbe.LastChart = __result;
 
     static bool AudioPrefix(object __instance, ref SongAudio __result)
     {
