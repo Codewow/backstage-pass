@@ -54,6 +54,14 @@ internal static class CustomAudio
             Fmod.CB_CREATE_PROGRAMMER_SOUND | Fmod.CB_DESTROY_PROGRAMMER_SOUND | Fmod.CB_DESTROYED);
         if (cr != 0) Plugin.L.LogWarning($"setCallback failed: FMOD error {cr}");
 
+        // Same sequence as SongAudio.CreateEventInstance: the game only pauses/unpauses the event
+        // (SetPlaying) and treats "playing" as ready, so it must be started paused here.
+        instance.setPaused(true);
+        var sr = instance.start();
+        instance.release();
+        RuntimeManager.StudioSystem.flushCommands();
+        if ((int)sr != 0) Plugin.L.LogWarning($"[{song.Name}] event start failed: FMOD {sr}");
+
         Plugin.L.LogInfo($"[{song.Name}] audio: {string.Join(", ", session.Sounds.Keys)}");
         return new SongAudio(instance, song.Name, (int)Math.Min(int.MaxValue, song.LengthMs), speed);
     }
