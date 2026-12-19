@@ -12,6 +12,7 @@ public static class ChartFileReader
     {
         var m = new ChartModel { IsMidi = false };
         string section = null;
+        long phraseOpen = -1;
         foreach (var raw in File.ReadLines(path))
         {
             var line = raw.Trim();
@@ -48,6 +49,22 @@ public static class ChartFileReader
                     var text = val.Substring(1).Trim().Trim('"');
                     if (text.StartsWith("section ", StringComparison.OrdinalIgnoreCase)) m.Sections.Add((tick, text.Substring(8).Trim()));
                     else if (text.StartsWith("lighting", StringComparison.OrdinalIgnoreCase)) m.VenueText.Add((tick, text.Trim('[', ']')));
+                    // Lyrics (no pitches in .chart files): "lyric xxx", phrase_start / phrase_end.
+                    else if (text.StartsWith("lyric ", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var ly = text.Substring(6).Trim();
+                        if (ly.Length > 0) m.Vocals.Lyrics.Add((tick, ly));
+                    }
+                    else if (text.Equals("phrase_start", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (phraseOpen >= 0 && tick > phraseOpen) m.Vocals.Phrases.Add((phraseOpen, tick));
+                        phraseOpen = tick;
+                    }
+                    else if (text.Equals("phrase_end", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (phraseOpen >= 0 && tick > phraseOpen) m.Vocals.Phrases.Add((phraseOpen, tick));
+                        phraseOpen = -1;
+                    }
                 }
                 continue;
             }
@@ -72,6 +89,9 @@ public static class ChartFileReader
             }
         }
         m.Drums.FromChartFile = true;
+        // An unterminated phrase runs to the last lyric after it (+ one beat).
+        if (phraseOpen >= 0 && m.Vocals.Lyrics.Count > 0 && m.Vocals.Lyrics[^1].Tick >= phraseOpen)
+            m.Vocals.Phrases.Add((phraseOpen, m.Vocals.Lyrics[^1].Tick + Math.Max(1, m.Resolution)));
         m.Normalize();
         return m;
     }

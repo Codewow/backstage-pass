@@ -180,3 +180,154 @@ if (one != null)
     int moved = lib3.Count(s => !ReferenceEquals(PartChoice.RouteStems(s, PartChoice.For(s)), s.Stems));
     Console.WriteLine($"  default settings: songs with re-routed audio={moved} (keys filling a missing guitar/bass part)");
 }
+
+// ---- lead vocals ----
+{
+    var lib4 = SongLibrary.Scan(root, _ => { });
+    int withVocals = 0, converted = 0, fromLyrics = 0, vfail = 0, structural = 0, noOutput = 0, midiVocals = 0;
+    long notes = 0, syl = 0, talk = 0, slides = 0, claps = 0, phrases = 0, lyrics = 0, orphans = 0, droppedN = 0, droppedC = 0, windows = 0, powered = 0, percPhrases = 0;
+    var vproblems = new List<string>();
+    CustomSong sample = null; OutVocals sampleOut = null; ChartModel sampleModel = null; int sampleScore = -1;
+    sw.Restart();
+    foreach (var s in lib4)
+    {
+        if (!s.HasVocals) continue;
+        withVocals++;
+        if (s.IsMidi) midiVocals++;
+        try
+        {
+            var m = s.IsMidi ? MidiReader.Read(s.ChartPath) : ChartFileReader.Read(s.ChartPath);
+            var pc = ChartProcessor.Process(m, new ChartOptions());
+            var v = pc.Vocals;
+            if (!v.Any) { noOutput++; if (noOutput <= 5) vproblems.Add($"no vocals produced: {s.Folder}"); continue; }
+            converted++;
+            if (v.FromLyricsOnly) fromLyrics++;
+            notes += v.Notes; syl += v.Syllables; talk += v.Talkies; slides += v.Slides; claps += v.Claps;
+            phrases += v.Phrases.Count; lyrics += v.Lyrics.Count; orphans += v.OrphanPhrases; droppedN += v.DroppedNotes; droppedC += v.DroppedClaps;
+            windows += v.PowerWindows.Count; powered += v.Phrases.Count(p => p.Type == 1); percPhrases += v.Phrases.Count(p => p.Type == 2);
+            var err = CheckVocals(v);
+            if (err != null) { structural++; if (structural <= 15) vproblems.Add($"STRUCT {s.Name}: {err}"); }
+            int score = (v.Slides > 0 ? 2 : 0) + (v.Claps > 0 ? 1 : 0) + (v.Talkies > 0 ? 1 : 0);
+            if (!v.FromLyricsOnly && score > sampleScore) { sample = s; sampleOut = v; sampleModel = m; sampleScore = score; }
+        }
+        catch (Exception e) { vfail++; vproblems.Add($"FAIL {s.Folder}: {e.Message}"); }
+    }
+    Console.WriteLine($"\nVOCALS: songs with vocals={withVocals} (midi={midiVocals}, chart={withVocals - midiVocals}), converted={converted} (talkies from .chart lyrics={fromLyrics}), nothing produced={noOutput}, fail={vfail}, structural errors={structural} in {sw.ElapsedMilliseconds} ms");
+    Console.WriteLine($"  notes={notes} syllables={syl} talkies={talk} slides={slides} percussion={claps} phrases={phrases} (star power={powered}, percussion={percPhrases}, made for notes outside markers={orphans}) lyrics={lyrics} power windows={windows}; dropped notes={droppedN} claps={droppedC}");
+    foreach (var p in vproblems.Take(25)) Console.WriteLine("  " + p);
+
+    if (sampleOut != null)
+    {
+        Console.WriteLine($"  sample: {sample.Name} - {sample.Artist}");
+        PrintPhrases(sampleOut, 3, sampleOut.Phrases.FindIndex(p => p.Type != 2 && PhraseHasSlide(sampleOut, p)));
+    }
+    var chartSong = lib4.FirstOrDefault(x => x.HasVocals && !x.IsMidi);
+    if (chartSong != null)
+    {
+        var pc = ChartProcessor.Process(ChartFileReader.Read(chartSong.ChartPath), new ChartOptions());
+        Console.WriteLine($"  .chart sample: {chartSong.Name} - {chartSong.Artist}");
+        PrintPhrases(pc.Vocals, 1, 0);
+    }
+}
+
+static string NoteName(byte p) => p == VocalFormat.TalkiePitch ? "talk" : p == VocalFormat.ClappiePitch ? "clap"
+    : new[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }[p % 12] + (p / 12 - 1);
+
+static bool PhraseHasSlide(OutVocals v, (long StartUs, long EndUs, int Type) p)
+{
+    int on = 0;
+    foreach (var pt in v.Spline)
+    {
+        if (pt.Us < p.StartUs || pt.Us > p.EndUs) continue;
+        if (pt.On) on++; else { if (on > 1) return true; on = 0; }
+    }
+    return false;
+}
+
+static void PrintPhrases(OutVocals v, int count, int from)
+{
+    from = Math.Max(0, from);
+    for (int pi = from; pi < Math.Min(v.Phrases.Count, from + count); pi++)
+    {
+        var ph = v.Phrases[pi];
+        var sb = new System.Text.StringBuilder();
+        int li = v.Lyrics.FindIndex(l => l.Us >= ph.StartUs);
+        var pitches = new List<string>();
+        for (int i = 0; i < v.Spline.Count; i++)
+        {
+            var pt = v.Spline[i];
+            if (pt.Us < ph.StartUs || pt.Us > ph.EndUs) continue;
+            if (i > 0 && !v.Spline[i - 1].On || i == 0) pitches.Clear();
+            if (pt.On && (pitches.Count == 0 || pitches[^1] != NoteName(pt.Pitch))) pitches.Add(NoteName(pt.Pitch));
+            if (!pt.On)
+            {
+                string text = "";
+                while (li >= 0 && li < v.Lyrics.Count && v.Lyrics[li].Us < pt.Us) { text += v.Lyrics[li].Text; li++; }
+                if (pitches.Count == 1 && pitches[0] == "clap") { sb.Append("[clap] "); continue; }
+                sb.Append($"{text.Trim()}({string.Join(">", pitches)}) ");
+            }
+        }
+        Console.WriteLine($"    phrase {pi} {ph.StartUs / 1e6:F2}-{ph.EndUs / 1e6:F2}s type={ph.Type}: {sb}");
+    }
+}
+
+// Replays how the game reads a lead vocal track (engine phrase assembly + lyric display grouping).
+static string CheckVocals(OutVocals v)
+{
+    var sp = v.Spline;
+    if (!sp[0].On) return "spline starts with Off";
+    if (sp[^1].On) return "spline ends with On";
+    for (int i = 1; i < sp.Count; i++)
+    {
+        if (sp[i].Us < sp[i - 1].Us) return $"spline time goes back at {i}";
+        if (sp[i - 1].On && sp[i].Us <= sp[i - 1].Us) return $"zero-length segment at {i}";
+        if (!sp[i - 1].On && !sp[i].On) return $"Off followed by Off at {i}";
+        if (sp[i - 1].On && sp[i - 1].Pitch != sp[i].Pitch && (sp[i - 1].Pitch < 2 || sp[i].Pitch < 2)) return $"talkie/clap mixed with pitch at {i}";
+    }
+    for (int i = 1; i < v.Lyrics.Count; i++) if (v.Lyrics[i].Us < v.Lyrics[i - 1].Us) return "lyrics not sorted";
+    var ph = v.Phrases;
+    for (int i = 0; i < ph.Count; i++)
+    {
+        if (ph[i].EndUs <= ph[i].StartUs) return $"empty phrase {i}";
+        if (i > 0 && ph[i].StartUs <= ph[i - 1].EndUs) return $"phrases {i - 1}/{i} overlap";
+    }
+    // engine notes = segments
+    var segs = new List<(long S, long E, byte P0, byte P1, bool Last)>();
+    for (int i = 0; i + 1 < sp.Count; i++)
+        if (sp[i].On) segs.Add((sp[i].Us, sp[i + 1].Us, sp[i].Pitch, sp[i + 1].Pitch, !sp[i + 1].On));
+    // engine: AssemblePhrases walks notes and phrases together
+    int p = 0; var used = new int[ph.Count];
+    var segPhrase = new int[segs.Count];
+    for (int i = 0; i < segs.Count; i++)
+    {
+        if (segs[i].S >= ph[p].EndUs) { p++; if (p >= ph.Count) return "ran out of phrases"; }
+        if (segs[i].S < ph[p].StartUs || segs[i].S >= ph[p].EndUs) return $"segment {i} at {segs[i].S} not inside phrase {p}";
+        used[p]++; segPhrase[i] = p;
+    }
+    for (int i = 0; i < ph.Count; i++) if (used[i] == 0) return $"phrase {i} has no notes";
+    // display: ceil(segments/2) lyrics per group, clappies take a lyric only if one is due
+    int li = 0, n = 0; long gs = 0;
+    for (int i = 0; i < segs.Count; i++)
+    {
+        if (n == 0) gs = segs[i].S;
+        n++;
+        bool clap = Math.Min(segs[i].P0, segs[i].P1) == VocalFormat.ClappiePitch;
+        if (clap)
+        {
+            if (li < v.Lyrics.Count && v.Lyrics[li].Us <= segs[i].E) return $"clappie at {segs[i].S} would take a lyric";
+            n = 0; continue;
+        }
+        if (!segs[i].Last) continue;
+        int need = (int)Math.Ceiling(n * 0.5);
+        if (li >= v.Lyrics.Count) return $"lyrics ran out at group {gs}";
+        if (v.Lyrics[li].Us != gs) return $"group at {gs} gets lyric at {v.Lyrics[li].Us}";
+        // engine: the group's lyric must land in the group's phrase (first phrase whose end >= time)
+        int lp = ph.FindIndex(x => v.Lyrics[li].Us <= x.EndUs);
+        if (lp != segPhrase[i]) return $"lyric at {gs} lands in phrase {lp}, notes in {segPhrase[i]}";
+        if (v.Lyrics[li].Text.Length == 0) return $"empty syllable at {gs}";
+        for (int k = 1; k < need; k++) if (li + k >= v.Lyrics.Count || v.Lyrics[li + k].Text.Length != 0) return $"slide lyrics wrong at {gs}";
+        li += need; n = 0;
+    }
+    if (li != v.Lyrics.Count) return $"{v.Lyrics.Count - li} lyrics left over";
+    return null;
+}

@@ -20,6 +20,9 @@ namespace BackstagePass.Game;
 /// </summary>
 internal static unsafe class GameChart
 {
+    /// <summary>Whether the last <see cref="Build"/> wrote real lead vocals (else the part needs a placeholder).</summary>
+    public static bool VocalsFilled;
+
     public static GChart Build(ProcessedChart pc)
     {
         var m = pc.Model;
@@ -59,6 +62,16 @@ internal static unsafe class GameChart
         if (pc.Drums.Any) FillDrums(chart.FourLaneDrums, pc.Drums);
         if (pc.Pad5 != null && pc.Pad5.Any) FillPad(chart.FiveLanePad, pc.Pad5);
         if (pc.Pad4 != null && pc.Pad4.Any) FillPad(chart.FourLanePad, pc.Pad4);
+        VocalsFilled = false;
+        if (pc.Vocals != null && pc.Vocals.Any)
+        {
+            try { FillVocals(chart.LeadVocals, pc.Vocals); VocalsFilled = true; }
+            catch (Exception e)
+            {
+                Plugin.L.LogError("Vocals could not be written (song plays without them): " + e);
+                try { chart.LeadVocals.Clear(); } catch { }
+            }
+        }
 
         long endUs = Math.Max(pc.NoteEndUs + 2_000_000, pc.Beats.Count > 0 ? pc.Beats[^1].Us : 0);
         chart._noteEndTime = new GMicro(pc.NoteEndUs);
@@ -138,6 +151,45 @@ internal static unsafe class GameChart
             });
         }
     }
+
+    /// <summary>
+    /// Lead vocals (see Charts.VocalFormat for the format). VocalsTrack._parts[0] is the lead part:
+    ///   VocalPart.NoteSpline  NativeList&lt;VocalSplinePoint { long us; u8 raw; pad }&gt;   16 bytes
+    ///   VocalPart.Lyrics      ManagedList&lt;(Microseconds, NonNullString)&gt;           16 bytes
+    ///   VocalPhrases_1/_2     NativeList&lt;VocalPhrase { long start; long end; i32 type; pad }&gt; 24 bytes
+    ///   PowerPhrases / RangeShifts / PowerWindows  NativeList&lt;(Microseconds, Microseconds)&gt; 16 bytes
+    ///   LyricShifts / PlayablePercussion / SoundOnlyPercussion  NativeList&lt;Microseconds&gt;  8 bytes
+    /// </summary>
+    static void FillVocals(RebirthCommon.Parsing.Vocals.VocalsTrack track, OutVocals v)
+    {
+        var part = track[0] ?? throw new InvalidOperationException("VocalsTrack has no lead part");
+
+        FillList(part.NoteSpline, 16, v.Spline.Count, (p, i) =>
+        {
+            *(long*)p = v.Spline[i].Us;
+            ((byte*)p)[8] = v.Spline[i].Raw;
+        });
+        GameVenue.FillTimedStrings(part.Lyrics, v.Lyrics);
+
+        FillPhrases(track.VocalPhrases_1, v.Phrases);
+        FillPhrases(track.VocalPhrases_2, v.Phrases);   // lead: player-2 phrases (note 106) mirror player 1
+        FillRanges(track.PowerPhrases, v.StarPower);
+        FillRanges(track.RangeShifts, v.RangeShifts);
+        FillRanges(track.PowerWindows, v.PowerWindows);
+        FillTimes(track.LyricShifts, v.LyricShifts);
+        FillTimes(track.PlayablePercussion, v.PlayablePercussion);
+        FillTimes(track.SoundOnlyPercussion, v.SoundOnlyPercussion);
+    }
+
+    static void FillPhrases(object list, List<(long StartUs, long EndUs, int Type)> phrases) =>
+        FillList(list, 24, phrases.Count, (p, i) =>
+        {
+            ((long*)p)[0] = phrases[i].StartUs; ((long*)p)[1] = phrases[i].EndUs;
+            *(int*)(p + 16) = phrases[i].Type;
+        });
+
+    static void FillTimes(object list, List<long> times) =>
+        FillList(list, 8, times.Count, (p, i) => *(long*)p = times[i]);
 
     static void FillRanges(object list, List<(long StartUs, long EndUs)> ranges) =>
         FillList(list, 16, ranges.Count, (p, i) => { ((long*)p)[0] = ranges[i].StartUs; ((long*)p)[1] = ranges[i].EndUs; });

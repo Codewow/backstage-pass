@@ -23,8 +23,8 @@ public class CustomSong
     public long LengthMs;
     public long PreviewStartMs;
     public long DelayMs;
-    public bool HasGuitar, HasBass, HasDrums, HasKeys;
-    public int DiffGuitar = -1, DiffBass = -1, DiffDrums = -1, DiffKeys = -1;
+    public bool HasGuitar, HasBass, HasDrums, HasKeys, HasVocals;
+    public int DiffGuitar = -1, DiffBass = -1, DiffDrums = -1, DiffKeys = -1, DiffVocals = -1;
     public readonly Dictionary<Stem, List<string>> Stems = new();
     public string AlbumArt;
 
@@ -35,6 +35,9 @@ public class CustomSong
 
 public static class SongLibrary
 {
+    /// <summary>.chart lyrics (no pitches) are played as talkies; when false, .chart songs have no vocals.</summary>
+    public static bool ChartLyricsAsTalkies = true;
+
     static readonly string[] AudioExts = { ".ogg", ".opus", ".mp3", ".wav" };
 
     /// <param name="idPrefix">Extra scan roots get a prefix so their song ids cannot collide with the main library.</param>
@@ -81,6 +84,7 @@ public static class SongLibrary
         s.DiffBass = (int)Math.Max(s.IniLong("diff_bass", -1), s.IniLong("diff_rhythm", -1));
         s.DiffDrums = (int)s.IniLong("diff_drums", -1);
         s.DiffKeys = (int)s.IniLong("diff_keys", -1);
+        s.DiffVocals = (int)s.IniLong("diff_vocals", -1);
 
         DetectInstruments(s);
         if (!s.HasGuitar && !s.HasBass && !s.HasDrums && !s.HasKeys) return null;
@@ -104,7 +108,7 @@ public static class SongLibrary
     {
         if (s.IsMidi)
         {
-            foreach (var name in MidiTrackNames(s.ChartPath))
+            foreach (var (name, length) in MidiTracks(s.ChartPath))
             {
                 switch (name.ToUpperInvariant())
                 {
@@ -112,6 +116,7 @@ public static class SongLibrary
                     case "PART BASS": case "PART RHYTHM": s.HasBass = true; break;
                     case "PART DRUMS": s.HasDrums = true; break;
                     case "PART KEYS": s.HasKeys = true; break;
+                    case "PART VOCALS": if (length > 64) s.HasVocals = true; break;   // many charts carry an empty one
                 }
             }
         }
@@ -120,6 +125,7 @@ public static class SongLibrary
             foreach (var line in File.ReadLines(s.ChartPath))
             {
                 var l = line.Trim();
+                if (ChartLyricsAsTalkies && !s.HasVocals && l.Contains("\"lyric ", StringComparison.OrdinalIgnoreCase)) s.HasVocals = true;
                 if (!l.StartsWith("[")) continue;
                 if (l.EndsWith("Single]")) s.HasGuitar = true;
                 else if (l.EndsWith("DoubleBass]") || l.EndsWith("DoubleRhythm]")) s.HasBass = true;
@@ -132,9 +138,10 @@ public static class SongLibrary
         if ((s.Ini.ContainsKey("diff_bass") || s.Ini.ContainsKey("diff_rhythm")) && s.DiffBass < 0) s.HasBass = false;
         if (s.Ini.ContainsKey("diff_drums") && s.DiffDrums < 0) s.HasDrums = false;
         if (s.Ini.ContainsKey("diff_keys") && s.DiffKeys < 0) s.HasKeys = false;
+        if (s.Ini.ContainsKey("diff_vocals") && s.DiffVocals < 0) s.HasVocals = false;
     }
 
-    static IEnumerable<string> MidiTrackNames(string path)
+    static IEnumerable<(string Name, int Length)> MidiTracks(string path)
     {
         using var f = File.OpenRead(path);
         var hdr = new byte[14];
@@ -154,7 +161,7 @@ public static class SongLibrary
                 if (head[i] == 0xFF && head[i + 1] == 0x03)
                 {
                     int n = head[i + 2];
-                    if (i + 3 + n <= head.Length) yield return Encoding.UTF8.GetString(head, i + 3, n).Trim();
+                    if (i + 3 + n <= head.Length) yield return (Encoding.UTF8.GetString(head, i + 3, n).Trim(), len);
                     break;
                 }
             }

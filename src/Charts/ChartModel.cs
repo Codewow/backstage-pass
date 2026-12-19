@@ -70,6 +70,151 @@ public class DrumPart
     public bool HasNotes => Hits.Any(h => h.Count > 0);
 }
 
+/// <summary>
+/// Per-note markers taken from a Rock Band / Clone Hero lyric (the text keeps its markers in
+/// <see cref="VocalNote.Lyric"/>; <see cref="VocalLyrics.Parse"/> derives these flags from it).
+/// </summary>
+[Flags]
+public enum VocalNoteFlags : byte
+{
+    None = 0,
+    /// <summary>Unpitched / spoken note ('#' suffix, or '*').</summary>
+    Talkie = 1,
+    /// <summary>Unpitched note with lenient scoring ('^' suffix). Treated like <see cref="Talkie"/>.</summary>
+    TalkieLenient = 2,
+    /// <summary>Lyric "+": slide from the previous note's pitch; continues the previous syllable.</summary>
+    Slide = 4,
+    /// <summary>'-' or '=' suffix: the syllable joins the next one (no space in between).</summary>
+    JoinNext = 8,
+    /// <summary>'$' marker: hidden lyric (harmony parts).</summary>
+    Hidden = 16,
+}
+
+/// <summary>One vocal note. Ticks are in the chart's resolution.</summary>
+public struct VocalNote
+{
+    public long Tick;
+    public long Length;
+    /// <summary>MIDI pitch 36..84 as charted (also set for talkies, where it is ignored).</summary>
+    public int Pitch;
+    /// <summary>The raw lyric text at the note start, markers included ("" when the note has none).</summary>
+    public string Lyric;
+    public VocalNoteFlags Flags;
+
+    public bool IsTalkie => (Flags & (VocalNoteFlags.Talkie | VocalNoteFlags.TalkieLenient)) != 0;
+    public bool IsSlide => (Flags & VocalNoteFlags.Slide) != 0;
+    public long End => Tick + Length;
+}
+
+/// <summary>
+/// A vocal part (PART VOCALS, HARM1..3, or the lyrics of a .chart file) in ticks.
+/// MIDI layout (Rock Band / Clone Hero): notes 36..84 = sung notes, 96 = percussion (displayed / playable),
+/// 97 = percussion (sound only), 105 / 106 = phrase markers (player 1 / player 2), 116 = star power,
+/// 0 = range shift, 1 = lyric shift; lyrics are text / lyric meta events at the note starts.
+/// </summary>
+public class VocalPart
+{
+    /// <summary>Sung / spoken notes, sorted by tick, lyric attached.</summary>
+    public readonly List<VocalNote> Notes = new();
+    /// <summary>Every lyric event of the part (bracketed text commands excluded), sorted. .chart files only have these.</summary>
+    public readonly List<(long Tick, string Text)> Lyrics = new();
+    /// <summary>Phrase markers (note 105, or .chart phrase_start / phrase_end).</summary>
+    public readonly List<(long Start, long End)> Phrases = new();
+    /// <summary>Second-player phrase markers (note 106).</summary>
+    public readonly List<(long Start, long End)> Phrases2 = new();
+    public readonly List<(long Start, long End)> StarPower = new();
+    /// <summary>Note 0: the pitch display range may change over this span.</summary>
+    public readonly List<(long Start, long End)> RangeShifts = new();
+    /// <summary>Note 1: force the lyric display to move to the next line here.</summary>
+    public readonly List<long> LyricShifts = new();
+    /// <summary>Note 96: percussion hits the singer plays (tap / clap).</summary>
+    public readonly List<(long Tick, long Length)> Percussion = new();
+    /// <summary>Note 97: percussion that is only heard, not played.</summary>
+    public readonly List<(long Tick, long Length)> SoundOnlyPercussion = new();
+
+    public bool HasNotes => Notes.Count > 0 || Percussion.Count > 0;
+    public bool IsEmpty => !HasNotes && Lyrics.Count == 0;
+
+    /// <summary>
+    /// Gives each note the lyric at its start tick (or, failing that, the first unused lyric inside the
+    /// note), and derives the note flags from the lyric markers.
+    /// </summary>
+    public void AttachLyrics()
+    {
+        var used = new bool[Lyrics.Count];
+        int li = 0;
+        for (int i = 0; i < Notes.Count; i++)
+        {
+            var n = Notes[i];
+            while (li < Lyrics.Count && Lyrics[li].Tick < n.Tick) li++;
+            int pick = -1;
+            for (int k = li; k < Lyrics.Count && Lyrics[k].Tick <= Math.Max(n.Tick, n.End - 1); k++)
+                if (!used[k]) { pick = k; break; }
+            if (pick >= 0 && (Lyrics[pick].Tick == n.Tick || i + 1 >= Notes.Count || Lyrics[pick].Tick < Notes[i + 1].Tick))
+            {
+                used[pick] = true;
+                n.Lyric = Lyrics[pick].Text;
+            }
+            n.Flags = VocalLyrics.Parse(n.Lyric);
+            Notes[i] = n;
+        }
+    }
+
+    public void Normalize()
+    {
+        Notes.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+        Lyrics.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+        Phrases.Sort(); Phrases2.Sort(); StarPower.Sort(); RangeShifts.Sort();
+        LyricShifts.Sort(); Percussion.Sort(); SoundOnlyPercussion.Sort();
+    }
+}
+
+/// <summary>Rock Band / Clone Hero lyric conventions.</summary>
+public static class VocalLyrics
+{
+    /// <summary>Flags encoded in a lyric's markers.</summary>
+    public static VocalNoteFlags Parse(string lyric)
+    {
+        var f = VocalNoteFlags.None;
+        if (string.IsNullOrEmpty(lyric)) return f;
+        var t = lyric.Trim();
+        if (t.StartsWith("+")) f |= VocalNoteFlags.Slide;
+        if (t.IndexOf('$') >= 0) f |= VocalNoteFlags.Hidden;
+        // Markers are suffixes and may be stacked ("word-#", "word#-").
+        for (int i = t.Length - 1; i >= 0; i--)
+        {
+            char c = t[i];
+            if (c == '#' || c == '*') f |= VocalNoteFlags.Talkie;
+            else if (c == '^') f |= VocalNoteFlags.TalkieLenient;
+            else if (c == '-' || c == '=') f |= VocalNoteFlags.JoinNext;
+            else if (c == '$' || c == '%' || c == '/' || c == '+') { }
+            else break;
+        }
+        return f;
+    }
+
+    /// <summary>
+    /// The lyric as the game displays it: RB markers that only steer gameplay are removed
+    /// ('#', '^', '*', '$', '%', '/', a leading '+'), '_' becomes a space. A trailing '-' (join) and
+    /// '=' (literal hyphen + join) and '§' (undertie) are kept because the game interprets those itself.
+    /// </summary>
+    public static string Display(string lyric)
+    {
+        if (string.IsNullOrEmpty(lyric)) return "";
+        var s = lyric.Trim().Replace("$", "").Replace('_', ' ');
+        if (s.StartsWith("+")) s = s.TrimStart('+');
+        // Strip the trailing marker run, keeping '-' / '=' (in their original order).
+        int end = s.Length;
+        while (end > 0 && "#^*%/-=".IndexOf(s[end - 1]) >= 0) end--;
+        var tail = new System.Text.StringBuilder();
+        for (int i = end; i < s.Length; i++) if (s[i] == '-' || s[i] == '=') tail.Append(s[i]);
+        return s.Substring(0, end) + tail;
+    }
+
+    /// <summary>True for text events that are commands, not lyrics ("[play]", "[idle]", ...).</summary>
+    public static bool IsCommand(string text) => text.StartsWith("[") || text.EndsWith("]");
+}
+
 public class ChartModel
 {
     public long Resolution = 192;
@@ -80,6 +225,10 @@ public class ChartModel
     public readonly List<(long Tick, string Text)> VenueText = new();
     public GuitarPart Guitar = new(), Bass = new(), Rhythm = new(), Keys = new();
     public DrumPart Drums = new();
+    /// <summary>Lead vocals (MIDI PART VOCALS, or the lyrics of a .chart file).</summary>
+    public VocalPart Vocals = new();
+    /// <summary>Harmony parts HARM1..HARM3 (parsed, not played yet).</summary>
+    public readonly VocalPart[] Harmonies = { new(), new(), new() };
     public bool IsMidi;
     public long LastTick;
 
@@ -94,6 +243,8 @@ public class ChartModel
         foreach (var h in Drums.Hits) h.Sort((a, b) => a.Tick.CompareTo(b.Tick));
         Sections.Sort((a, b) => a.Tick.CompareTo(b.Tick));
         VenueText.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+        Vocals.Normalize();
+        foreach (var h in Harmonies) h.Normalize();
     }
 
     // ---- tick -> microseconds ----

@@ -29,15 +29,18 @@ internal static unsafe class GameVenue
     }
 
     /// <summary>Chart.Sections is a ManagedList&lt;(Microseconds, NonNullString)&gt;: elements { long us; string name }.</summary>
-    public static void FillSections(GChart chart, List<(long Us, string Name)> sections)
-    {
-        var list = chart.Sections;
-        FillRaw(list, sections.Count, (buffer, e, i) =>
+    public static void FillSections(GChart chart, List<(long Us, string Name)> sections) => FillTimedStrings(chart.Sections, sections);
+
+    /// <summary>
+    /// Fills a ManagedList&lt;(Microseconds, NonNullString)&gt; (chart sections, vocal lyrics):
+    /// 16-byte elements { long us; string text } (NonNullString is a struct around one string reference).
+    /// </summary>
+    internal static void FillTimedStrings(object list, List<(long Us, string Text)> items) =>
+        FillRaw(list, items.Count, (buffer, e, i) =>
         {
-            *(long*)e = sections[i].Us;
-            IL2CPP.il2cpp_gc_wbarrier_set_field(buffer, (IntPtr)(e + 8), IL2CPP.ManagedStringToIl2Cpp(sections[i].Name ?? ""));
+            *(long*)e = items[i].Us;
+            IL2CPP.il2cpp_gc_wbarrier_set_field(buffer, (IntPtr)(e + 8), IL2CPP.ManagedStringToIl2Cpp(items[i].Text ?? ""));
         });
-    }
 
     static void FillEnum(object list, List<(long Us, int Flags)> src) =>
         GameChart.FillList(list, 16, src.Count, (p, i) =>

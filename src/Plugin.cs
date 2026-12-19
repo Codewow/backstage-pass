@@ -30,6 +30,8 @@ public class Plugin : BasePlugin
             "Part played on the bass/rhythm slot (Guitar, Bass or Keys). Songs without that part use their bass part.").Value;
         Library.PartChoice.PadSetting = Config.Bind("Parts", "GamepadChartFrom", Charts.PartSource.Guitar,
             "Part the 5-lane gamepad chart is made from (Guitar, Bass, Keys, or Off). Songs without that part use guitar, then bass, then keys. Open notes are skipped.").Value;
+        Library.SongLibrary.ChartLyricsAsTalkies = Config.Bind("Parts", "ChartLyricsAsTalkies", true,
+            ".chart songs have lyrics but no vocal pitches: play each lyric as a spoken (talkie) note. Off = such songs have no vocals.").Value;
 
         CustomAudio.CacheDir = Path.Combine(Paths.CachePath, "BackstagePass");
 

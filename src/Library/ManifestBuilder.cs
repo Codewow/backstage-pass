@@ -37,6 +37,8 @@ public static class ManifestBuilder
             diff["ProDrums"] = s.HasDrums ? Radar(s.DiffDrums, "Beat", "Fills", "Kicks") : new JsonObject();
             diff["FiveLanePad"] = Five(parts.Pad, "Sustains", "Chords", "Rhythms");
             diff["FourLanePad"] = Five(parts.Pad, "Sustains", "Chords", "Rhythms");
+            // Vocals is a single (nullable) VocalsIntensityRadar, not a per-difficulty group.
+            if (s.HasVocals) diff["Vocals"] = VocalRadar(s.DiffVocals);
 
             songsObj[s.Id] = new JsonObject
             {
@@ -89,9 +91,18 @@ public static class ManifestBuilder
     }
 
     // Clone Hero difficulty 0..6 -> game's ~1..15 (Expert) radar scale.
+    static double ExpertRating(int chDiff) => chDiff < 0 ? 7 : 1 + Math.Clamp(chDiff, 0, 6) * 2.2;
+
+    /// <summary>VocalsIntensityRadar fields: Rating, Density, Peak, Pitch, Breath, Talkie.</summary>
+    static JsonObject VocalRadar(int chDiff)
+    {
+        double v = Math.Round(ExpertRating(chDiff), 2);
+        return new JsonObject { ["Rating"] = v, ["Density"] = v, ["Peak"] = v, ["Pitch"] = v, ["Breath"] = 0, ["Talkie"] = 0 };
+    }
+
     static JsonObject Radar(int chDiff, string a, string b, string c)
     {
-        double expert = chDiff < 0 ? 7 : 1 + Math.Clamp(chDiff, 0, 6) * 2.2;
+        double expert = ExpertRating(chDiff);
         var o = new JsonObject();
         foreach (var (name, f) in new[] { ("Expert", 1.0), ("Hard", 0.7), ("Medium", 0.45), ("Easy", 0.28) })
         {

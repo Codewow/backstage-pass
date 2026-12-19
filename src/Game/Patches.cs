@@ -77,7 +77,7 @@ internal static class Patches
         if (gsn != null) h.Patch(gsn, prefix: new HarmonyMethod(typeof(Patches), nameof(GetSongNodePrefix)));
         else Plugin.L.LogWarning("SongManager.GetSongNode not found");
 
-        // 2c. Placeholder parts: an instrument the Clone Hero chart doesn't have (always vocals for now)
+        // 2c. Placeholder parts: an instrument the Clone Hero chart doesn't have
         //     would make the game refuse to spawn that player. Report those tracks of OUR chart as
         //     non-empty so the player gets an empty lane and the song still plays.
         foreach (var tn in new[] { "RebirthCommon.Parsing.Vocals.VocalsTrack", "RebirthCommon.Parsing.Guitar.FiveFretTrack", "RebirthCommon.Parsing.Drums.FourLaneDrumTrack", "RebirthCommon.Parsing.GamePad.GamePadTrack" })
@@ -286,6 +286,8 @@ internal static class Patches
                 EighthNoteHopo = song.IniBool("eighthnote_hopo") == true,
                 HopoThresholdTicks = song.IniLong("hopo_frequency", -1),
                 SustainCutoffTicks = song.IniLong("sustain_cutoff_threshold", -1),
+                Vocals = !(song.Ini.ContainsKey("diff_vocals") && song.DiffVocals < 0),
+                LyricsAsTalkies = SongLibrary.ChartLyricsAsTalkies,
             });
             if (song.DelayMs != 0) Plugin.L.LogWarning($"[{song.Name}] song.ini delay={song.DelayMs}ms is not applied yet");
             __result = GameChart.Build(pc);
@@ -300,8 +302,8 @@ internal static class Patches
             lock (Placeholders)
             {
                 Placeholders.Clear();
-                var missing = new List<string> { "vocals" };
-                Placeholders.Add(__result.LeadVocals.Pointer);
+                var missing = new List<string>();
+                if (!GameChart.VocalsFilled) { Placeholders.Add(__result.LeadVocals.Pointer); missing.Add("vocals"); }
                 if (!pc.Guitar.Any) { Placeholders.Add(__result.FiveFretGuitar.Pointer); missing.Add("guitar"); }
                 if (!pc.Bass.Any) { Placeholders.Add(__result.FiveFretRhythm.Pointer); missing.Add("bass"); }
                 if (!pc.Drums.Any) { Placeholders.Add(__result.FourLaneDrums.Pointer); missing.Add("drums"); }
@@ -310,6 +312,9 @@ internal static class Patches
                 Plugin.L.LogInfo($"[{song.Name}] placeholder (empty) parts: {string.Join(", ", missing)}; HTTP gate has seen {HttpSeen} requests");
             }
             Plugin.L.LogInfo($"[{song.Name}] chart loaded: guitar={pc.Guitar.Diffs[3].Notes.Count} bass={pc.Bass.Diffs[3].Notes.Count} drums={pc.Drums.Diffs[3].Count} notes (expert)");
+            var vo = pc.Vocals;
+            if (vo.Any)
+                Plugin.L.LogInfo($"[{song.Name}] vocals{(vo.FromLyricsOnly ? " (talkies from .chart lyrics)" : "")}: {vo.Notes} notes in {vo.Syllables} syllables ({vo.Talkies} talkie, {vo.Slides} slide), {vo.Claps} percussion, {vo.Phrases.Count} phrases, {vo.Lyrics.Count} lyrics, {vo.Spline.Count} spline points, written={GameChart.VocalsFilled}");
         }
         catch (Exception e)
         {

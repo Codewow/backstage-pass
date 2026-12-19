@@ -53,6 +53,7 @@ public class ProcessedChart
     public OutGuitar Pad5;          // 5-lane gamepad chart derived from a guitar part (lanes 1-5 = G R Y B O)
     public OutGuitar Pad4;          // 4-lane gamepad chart: Pad5 compressed phrase by phrase (see ToPad4)
     public OutDrums Drums;
+    public OutVocals Vocals;        // lead vocals (empty when the song has none)
     public readonly List<(long Us, int Type)> Beats = new(); // 0 measure, 1 strong, 2 weak
     public readonly List<(long Tick, int Num, int DenExp, long MeasureTicks)> TimeSigs = new();
     public long NoteEndUs;
@@ -67,6 +68,8 @@ public class ChartOptions
     public bool FiveLaneDrums;             // song.ini five_lane_drums
     // Which song part feeds each 5-fret slot (decided by Library.PartChoice; a missing part falls back to the slot's own).
     public PartSource Lead = PartSource.Guitar, BassSlot = PartSource.Bass, Pad = PartSource.Guitar;
+    public bool Vocals = true;             // song.ini diff_vocals = -1 turns vocals off
+    public bool LyricsAsTalkies = true;    // .chart lyrics (no pitches) -> talkie notes
 }
 
 /// <summary>A 5-fret song part. Off = no chart (gamepad only).</summary>
@@ -103,6 +106,8 @@ public static class ChartProcessor
             pc.Pad4 = ToPad4(pc.Pad5);
         }
 
+        pc.Vocals = opt.Vocals ? VocalProcessor.Build(m, m.Vocals, opt.LyricsAsTalkies) : new OutVocals();
+
         BuildTimeSigs(m, pc);
         BuildBeats(m, pc);
 
@@ -114,6 +119,7 @@ public static class ChartProcessor
                 foreach (var s in d.Sustains) end = Math.Max(end, s.EndUs);
             }
         foreach (var d in pc.Drums.Diffs) if (d.Count > 0) end = Math.Max(end, d[^1].Us);
+        end = Math.Max(end, pc.Vocals.EndUs);
         pc.NoteEndUs = end;
         return pc;
     }

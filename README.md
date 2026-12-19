@@ -9,6 +9,7 @@ Unofficial and not affiliated with or endorsed by the game's developers or publi
 - Scans your songs folder, merges the songs into the game's in-memory song list, and supplies charts and audio for them when one is played.
 - **Does not** read, decrypt or modify the game's packaged songs or any built-in song data.
 - Custom songs are kept **offline**: while one is active, score/tracking/replay/stats/leaderboard requests (and any request mentioning a custom song id) are redirected to a dead local address at the `HttpClient` level, so the game sees a normal network failure. If that gate can't be installed, the plugin adds no songs.
+- Lead vocals from `PART VOCALS` (pitched notes, `+` slides, `#`/`^` talkies, percussion, phrases, star power, lyrics). `.chart` songs only carry lyrics, so each lyric becomes a spoken (talkie) note (config `ChartLyricsAsTalkies`). Harmonies are not played yet.
 - Venue shows: lighting cues from the chart's VENUE track are mapped to the game's palettes; otherwise moods, palettes and camera cuts are generated from sections. A `backstage_venue.json` sidecar (see `docs/venue-sidecar.md`) overrides both.
 - Don't use custom songs in online multiplayer.
 
@@ -47,4 +48,4 @@ Requires the .NET 8 SDK (plugins target net6.0) and the game with BepInEx instal
 
 ## Known limitations
 
-- `song.ini` `delay` not applied; no vocals (an empty placeholder lane is used) or lip sync; no album art; pad (gamepad) tracks empty; no count-in.
+- `song.ini` `delay` not applied; no harmony vocals or lip sync (a song without vocals gets an empty placeholder lane); no album art; pad (gamepad) tracks empty; no count-in.

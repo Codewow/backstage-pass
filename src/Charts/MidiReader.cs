@@ -52,6 +52,10 @@ public static class MidiReader
                 case "PART RHYTHM": ReadGuitar(m.Rhythm, evs); break;
                 case "PART KEYS": ReadGuitar(m.Keys, evs); break;
                 case "PART DRUMS": ReadDrums(m.Drums, evs); break;
+                case "PART VOCALS": ReadVocals(m.Vocals, evs); break;
+                case "HARM1": ReadVocals(m.Harmonies[0], evs); break;
+                case "HARM2": ReadVocals(m.Harmonies[1], evs); break;
+                case "HARM3": ReadVocals(m.Harmonies[2], evs); break;
                 case "EVENTS": ReadEvents(m, evs); break;
                 case "VENUE": ReadVenue(m, evs); break;
             }
@@ -190,6 +194,36 @@ public static class MidiReader
                 case 120: dp.Fills.Add((start, end)); break;
             }
         }
+    }
+
+    /// <summary>PART VOCALS / HARMn: see <see cref="VocalPart"/> for the note layout.</summary>
+    static void ReadVocals(VocalPart vp, List<Ev> evs)
+    {
+        foreach (var e in evs)
+        {
+            if (e.Status != 0xFF || (e.A != 0x05 && e.A != 0x01)) continue;
+            var s = Encoding.UTF8.GetString(e.Data).Trim();
+            if (s.Length == 0 || VocalLyrics.IsCommand(s)) continue;
+            vp.Lyrics.Add((e.Tick, s));
+        }
+        vp.Lyrics.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+
+        foreach (var (note, start, end, _) in Spans(evs))
+        {
+            if (note >= 36 && note <= 84) vp.Notes.Add(new VocalNote { Tick = start, Length = Math.Max(0, end - start), Pitch = note, Lyric = "" });
+            else switch (note)
+            {
+                case 0: vp.RangeShifts.Add((start, end)); break;
+                case 1: vp.LyricShifts.Add(start); break;
+                case 96: vp.Percussion.Add((start, Math.Max(0, end - start))); break;
+                case 97: vp.SoundOnlyPercussion.Add((start, Math.Max(0, end - start))); break;
+                case 105: vp.Phrases.Add((start, end)); break;
+                case 106: vp.Phrases2.Add((start, end)); break;
+                case 116: vp.StarPower.Add((start, end)); break;
+            }
+        }
+        vp.Notes.Sort((a, b) => a.Tick.CompareTo(b.Tick));
+        vp.AttachLyrics();
     }
 
     static List<Ev> ParseTrack(byte[] b, int p, int end)
