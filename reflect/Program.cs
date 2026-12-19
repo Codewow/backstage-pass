@@ -4,7 +4,8 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
 
-var dirs = new[] { @"D:\Steam\steamapps\common\GAME\BepInEx\interop", @"D:\Steam\steamapps\common\GAME\BepInEx\core" };
+var gameDir = Environment.GetEnvironmentVariable("GAME_DIR") ?? throw new Exception("Set GAME_DIR to the game folder");
+var dirs = new[] { System.IO.Path.Combine(gameDir, "BepInEx", "interop"), System.IO.Path.Combine(gameDir, "BepInEx", "core") };
 AssemblyLoadContext.Default.Resolving += (ctx, name) =>
 {
     foreach (var d in dirs) { var p = Path.Combine(d, name.Name + ".dll"); if (File.Exists(p)) return ctx.LoadFromAssemblyPath(p); }

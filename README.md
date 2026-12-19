@@ -1,36 +1,38 @@
 # Backstage Pass
 
-A fan-made BepInEx 6 (IL2CPP) plugin that adds songs in the community `song.ini` + `notes.mid`/`notes.chart` + audio-stem format (as used by Clone Hero and similar games) to the music library of the game.
+A fan-made BepInEx 6 (IL2CPP) plugin that adds your own songs, in the community `song.ini` + `notes.mid`/`notes.chart` + audio-stem format, to the song library of a Unity rhythm game (Steam app 4452700).
 
-Not affiliated with or endorsed by the makers of the game or Clone Hero; those names are used only to describe compatibility.
+Unofficial and not affiliated with or endorsed by the game's developers or publisher.
 
 ## What it does / doesn't do
 
-- Scans a Clone Hero songs folder, merges the songs into the game's in-memory song list, and supplies charts and audio for them when one is played.
-- **Does not** read, decrypt or modify `the packaged song data` or any built-in song data.
+- Scans your songs folder, merges the songs into the game's in-memory song list, and supplies charts and audio for them when one is played.
+- **Does not** read, decrypt or modify the game's packaged songs or any built-in song data.
 - Custom songs are kept **offline**: while one is active, score/tracking/replay/stats/leaderboard requests (and any request mentioning a custom song id) are redirected to a dead local address at the `HttpClient` level, so the game sees a normal network failure. If that gate can't be installed, the plugin adds no songs.
 - Venue shows: lighting cues from the chart's VENUE track are mapped to the game's palettes; otherwise moods, palettes and camera cuts are generated from sections. A `backstage_venue.json` sidecar (see `docs/venue-sidecar.md`) overrides both.
 - Don't use custom songs in online multiplayer.
 
-## Install
+## Install (easy)
 
-1. Install [BepInEx 6 IL2CPP (win-x64, be.794+)](https://builds.bepinex.dev/projects/bepinex_be) into the game folder and launch once so `BepInEx/interop` is generated.
-2. Build (below) or copy `BackstagePass.dll` to `BepInEx/plugins/BackstagePass/`.
-3. Config: `BepInEx/config/local.backstagepass.cfg`
-   - `SongsFolder` – default `Documents\Clone Hero\Songs`
-   - `Enabled` – set `false` to turn the mod off
+1. Download the latest `BackstagePass-<version>.zip` from Releases and extract it anywhere.
+2. Close the game and double-click **`Install.bat`**. It:
+   - finds the game through Steam (or asks you for the folder),
+   - installs BepInEx 6 if needed (downloaded from builds.bepinex.dev, SHA-256 verified),
+   - installs the plugins,
+   - finds your songs folder (`Documents\Clone Hero\Songs` or similar, or asks you).
+3. Start the game from Steam. The first start after installing BepInEx takes a minute or two longer.
 
-Uninstall BepInEx entirely by deleting `winhttp.dll` from the game folder.
+To update, run the new `Install.bat`. To remove, run `Uninstall.bat` (your songs are never touched).
+
+Settings live in `BepInEx/config/local.backstagepass.cfg`: `SongsFolder`, and `Enabled` (set `false` to turn the mod off).
 
 ## Build
 
-Requires the .NET 8 SDK (plugin targets net6.0).
+Requires the .NET 8 SDK (plugins target net6.0) and the game with BepInEx installed and launched once (so `BepInEx/interop` exists).
 
-```
-dotnet build src -c Release -p:GameDir="D:\Steam\steamapps\common\GAME"
-```
-
-The build references `BepInEx/core` and `BepInEx/interop` from `GameDir` (not committed) and copies the DLL into the game's plugin folder.
+1. Copy `local.props.example` to `local.props` and set `GameDir` to the game folder (`local.props` is not committed).
+2. `dotnet build src -c Release` (add `-p:InstallToGame=true` to copy the DLL into the game, with the game closed).
+3. `powershell -File installer/pack.ps1` builds the release zip into `dist/`.
 
 ## Layout
 
@@ -40,7 +42,8 @@ The build references `BepInEx/core` and `BepInEx/interop` from `GameDir` (not co
 | `src/Library` | Song folder scanner, stem detection, Ogg duration, manifest JSON |
 | `src/Game` | Harmony patches, in-game chart builder, FMOD programmer-sound audio |
 | `test/` | Offline console test: parses an entire songs folder |
-| `reflect/` | Dumps interop type members (dev aid) |
+| `reflect/` | Dumps interop type members (dev aid; set `GAME_DIR`) |
+| `installer/` | `Install.bat` / `Uninstall.bat` scripts and the release packer |
 
 ## Known limitations
 

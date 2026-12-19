@@ -18,7 +18,6 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         L = Log;
-        MigrateOldConfig();
 
         var defaultFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Clone Hero", "Songs");
         var folder = Config.Bind("General", "SongsFolder", defaultFolder,
@@ -33,21 +32,5 @@ public class Plugin : BasePlugin
         Game.VenueProbe.Apply(h);
         CustomSongs.BeginScan(folder);
         L.LogInfo($"Custom songs enabled. Folder: {folder}");
-    }
-
-    /// <summary>Carry settings over from the plugin's previous name (local.backstagepass).</summary>
-    void MigrateOldConfig()
-    {
-        try
-        {
-            var oldCfg = Path.Combine(Paths.ConfigPath, "local.backstagepass.cfg");
-            if (File.Exists(oldCfg) && !File.Exists(Config.ConfigFilePath))
-            {
-                File.Copy(oldCfg, Config.ConfigFilePath);
-                Config.Reload();
-                L.LogInfo("Migrated settings from local.backstagepass.cfg");
-            }
-        }
-        catch (Exception e) { L.LogWarning("Config migration failed: " + e.Message); }
     }
 }

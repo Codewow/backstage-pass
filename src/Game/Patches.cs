@@ -160,7 +160,7 @@ internal static class Patches
 
     // The game keeps only ONE manifest per "Source" (and Base is the only source that exists), so a
     // second manifest is dropped as a duplicate. Instead we merge our songs into the base manifest's
-    // JSON (the plain-text song list only; the packaged song data itself is never touched).
+    // JSON (the plain-text song list only; the packaged song audio is never touched).
     static void BeginClosurePrefix(object __instance)
     {
         try

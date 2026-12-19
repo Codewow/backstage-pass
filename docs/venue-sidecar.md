@@ -1,6 +1,6 @@
 # `backstage_venue.json` — venue show sidecar (v1)
 
-Optional file in a Clone Hero song folder (next to `song.ini`). The legacy name `backstage_venue.json` (format `backstage-venue`) is still read. Written by the in-game venue
+Optional file in a Clone Hero song folder (next to `song.ini`). Written by the in-game venue
 lighting builder; read by the Backstage Pass loader, which writes it into the game chart's
 `VenueTrack`. If present it **replaces** any venue data converted from the chart's own VENUE track
 or auto-generated from sections.

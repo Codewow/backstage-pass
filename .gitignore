@@ -12,3 +12,6 @@ obj/
 *.ogg
 *.opus
 *.bin
+
+local.props
+dist/
