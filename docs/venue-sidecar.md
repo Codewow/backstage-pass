@@ -1,6 +1,6 @@
 # `backstage_venue.json` — venue show sidecar (v1)
 
-Optional file in a Clone Hero song folder (next to `song.ini`). Written by the in-game venue
+Optional file in a Clone Hero song folder (next to `song.ini`). The legacy name `backstage_venue.json` (format `backstage-venue`) is still read. Written by the in-game venue
 lighting builder; read by the Backstage Pass loader, which writes it into the game chart's
 `VenueTrack`. If present it **replaces** any venue data converted from the chart's own VENUE track
 or auto-generated from sections.
@@ -35,3 +35,10 @@ Unknown fields are ignored; missing arrays mean "no events of that kind".
 
 The runtime vocabulary (palette names per venue, camera names, cue strings and moods seen in charts)
 is collected by the loader into `BepInEx/probe/venue_vocab.json`.
+
+## How the game interprets these events
+
+- **lighting**: each cue string is looked up as an exact (case-sensitive) palette name in the venue; with several cues the game picks one pseudo-randomly. Unknown names log "Requested palette X not found". Never write an empty cue list (the game indexes it).
+- **cameraCuts**: the game only cuts on events whose cue list is **empty**; it then picks a camera using the active performer priority/avoidance. Non-empty camera cues are ignored.
+- **triggers**: `play_special_effect` fires lasers/smoke when band health is high enough.
+- **moods** drive performer facial expressions. **spotlights / singAlongs** are stored but not read by the current game build.

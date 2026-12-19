@@ -24,7 +24,7 @@ public sealed class VenueShow
 
 /// <summary>
 /// Builds a venue show for a Clone Hero song:
-///   1. backstage_venue.json sidecar (in-game venue builder) if present - used as-is;
+///   1. backstage_venue.json sidecar (in-game venue builder; legacy name backstage_venue.json) if present - used as-is;
 ///   2. otherwise the chart's own Rock Band/Clone Hero venue cues ([lighting (chorus)], camera directions) mapped
 ///      onto the game's palette names (Arena: neutral/pop/metal verse+chorus, warm/cool, strobes, off, ...);
 ///   3. moods (and lighting when the chart has none) generated from section names.
@@ -32,16 +32,18 @@ public sealed class VenueShow
 public static class VenueMapper
 {
     public const string SidecarName = "backstage_venue.json";
+    public const string LegacySidecarName = "backstage_venue.json";
     public const int Light = 0, Excited = 1, Neutral = 2, Powerful = 3, Serious = 4, Heavy = 5;
     const int Guitarist = 1, Bassist = 2, Drummer = 4, Vocalist = 8, All = 15;
 
     public static VenueShow Build(ChartModel m, CustomSong song)
     {
         var side = Path.Combine(song.Folder, SidecarName);
+        if (!File.Exists(side)) side = Path.Combine(song.Folder, LegacySidecarName);
         if (File.Exists(side))
         {
             var show = ReadSidecar(side);
-            show.Source = SidecarName;
+            show.Source = Path.GetFileName(side);
             return show;
         }
 

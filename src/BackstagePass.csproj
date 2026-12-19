@@ -7,13 +7,14 @@
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
-    <GameDir>D:\Steam\steamapps\common\GAME</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">D:\Steam\steamapps\common\GAME</GameDir>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(GameDir)\BepInEx\core\*.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
   </ItemGroup>
-  <Target Name="CopyToPlugins" AfterTargets="Build">
+  <!-- dotnet build -c Release -p:InstallToGame=true  copies the plugin into the game (game must be closed). -->
+  <Target Name="CopyToPlugins" AfterTargets="Build" Condition="'$(InstallToGame)' == 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins\BackstagePass" />
   </Target>
 </Project>

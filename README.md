@@ -1,12 +1,15 @@
 # Backstage Pass
 
-A BepInEx 6 (IL2CPP) plugin that adds Clone Hero format songs (`song.ini` + `notes.mid`/`notes.chart` + audio stems) to the game's music library.
+A fan-made BepInEx 6 (IL2CPP) plugin that adds songs in the community `song.ini` + `notes.mid`/`notes.chart` + audio-stem format (as used by Clone Hero and similar games) to the music library of the game.
+
+Not affiliated with or endorsed by the makers of the game or Clone Hero; those names are used only to describe compatibility.
 
 ## What it does / doesn't do
 
 - Scans a Clone Hero songs folder, merges the songs into the game's in-memory song list, and supplies charts and audio for them when one is played.
 - **Does not** read, decrypt or modify `the packaged song data` or any built-in song data.
-- Custom songs **skip online performance tracking and leaderboard upload** (`GameplayManager.Start/EndPerformanceServer` are blocked while a custom song plays). If those hooks can't be installed, the plugin disables itself.
+- Custom songs are kept **offline**: while one is active, score/tracking/replay/stats/leaderboard requests (and any request mentioning a custom song id) are redirected to a dead local address at the `HttpClient` level, so the game sees a normal network failure. If that gate can't be installed, the plugin adds no songs.
+- Venue shows: lighting cues from the chart's VENUE track are mapped to the game's palettes; otherwise moods, palettes and camera cuts are generated from sections. A `backstage_venue.json` sidecar (see `docs/venue-sidecar.md`) overrides both.
 - Don't use custom songs in online multiplayer.
 
 ## Install
@@ -41,5 +44,4 @@ The build references `BepInEx/core` and `BepInEx/interop` from `GameDir` (not co
 
 ## Known limitations
 
-- `song.ini` `delay` not applied; no sections, vocals or lip sync; no album art; pad (gamepad) tracks empty.
-- Menu song previews may be silent.
+- `song.ini` `delay` not applied; no vocals (an empty placeholder lane is used) or lip sync; no album art; pad (gamepad) tracks empty; no count-in.
