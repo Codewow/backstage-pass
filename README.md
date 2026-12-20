@@ -24,6 +24,7 @@ Unofficial and not affiliated with or endorsed by the game's developers or publi
   about 0.5 s per 4-minute stem on a desktop CPU) to WAV in `BepInEx/cache/BackstagePass/opus`, and played from there.
   That cache is pruned least-recently-played first to stay under `[General] OpusCacheMB` (default 1500 MB).
 - Count-in: stick clicks on the beats of the bar before the first note, played on the game's own count-in channel (`[General] CountIn`).
+- `song.ini` `diff_<part> = -1` hides that part. When every `diff_` value is -1 (some converters write that for every song), the values are ignored and the chart decides which parts exist.
 - `song.ini` `delay` is applied by editing the tempo map (a positive delay inserts lead-in bars), so notes, vocals, sections, venue events and beat lines all move together; the audio is untouched.
 - Generated lip sync: the singer's mouth follows the lead vocal lyrics (English letter-to-mouth-shape rules; `[General] GenerateLipSync`).
 - Venue shows: lighting cues from the chart's VENUE track are mapped to the game's palettes; otherwise moods, palettes and camera cuts are generated from sections. A `backstage_venue.json` sidecar (see `docs/venue-sidecar.md`) overrides both.
@@ -72,6 +73,7 @@ Requires the .NET 8 SDK (plugins target net6.0) and the game with BepInEx instal
 - The count-in always uses the bar before the first note; songs whose first note comes in under about a beat get no count-in.
 - The first time an Opus song is previewed or played, its stems are decoded, which delays that load by roughly
   0.5-1.5 s; later loads use the cache. A single `.opus` stem longer than about 90 minutes (over 1 GB as WAV) is not converted.
+- Songs need a guitar, bass, drums or keys part. 6-fret (GHL) charts and vocals-only songs are skipped (the game has no 6-fret highway).
 - Gamepad (5-lane and 4-lane) charts are generated from the chosen lead part (guitar, bass or keys, see `[Parts]`);
   open notes are dropped, and 4-lane keeps chord sizes and note direction but merges five frets into four.
 

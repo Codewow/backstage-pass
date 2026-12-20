@@ -9,7 +9,7 @@ using BackstagePass.Game;
 
 namespace BackstagePass;
 
-[BepInPlugin(Guid, "Backstage Pass", "0.6.2")]
+[BepInPlugin(Guid, "Backstage Pass", "0.6.3")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.backstagepass";

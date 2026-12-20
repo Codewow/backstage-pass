@@ -71,6 +71,7 @@ public static class SongLibrary
 
         var s = new CustomSong { Folder = folder, ChartPath = mid ?? chart, IsMidi = mid != null };
         ReadIni(Path.Combine(folder, "song.ini"), s.Ini);
+        DropPlaceholderDifficulties(s.Ini);
 
         var rel = Path.GetRelativePath(root, folder).Replace('\\', '/').ToLowerInvariant();
         s.Id = "cs_" + Fnv64(idPrefix + rel).ToString("x16");
@@ -223,6 +224,19 @@ public static class SongLibrary
             s.Stems[Stem.BackingTrack] = s.Stems[Stem.Guitar];
             s.Stems.Remove(Stem.Guitar);
         }
+    }
+
+    /// <summary>
+    /// Some tools write diff_X = -1 for every part, even ones that are charted. When every diff_ value is -1 they say
+    /// nothing, so drop them and let the chart decide which parts exist (a -1 next to real values still hides that part).
+    /// </summary>
+    internal static void DropPlaceholderDifficulties(Dictionary<string, string> ini)
+    {
+        var keys = ini.Keys.Where(k => k.StartsWith("diff_", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (keys.Count == 0) return;
+        foreach (var k in keys)
+            if (!long.TryParse(ini[k].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) || v >= 0) return;
+        foreach (var k in keys) ini.Remove(k);
     }
 
     static void ReadIni(string path, Dictionary<string, string> into)

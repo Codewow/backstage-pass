@@ -483,6 +483,9 @@ LipSyncChecks.Run(SongLibrary.Scan(root, _ => { }));
 // ---- Opus decoding (the game's FMOD has no Opus codec) ----
 if (!OpusChecks.Run(root)) Environment.ExitCode = 1;
 
+// ---- song.ini placeholder difficulties ----
+if (!PlaceholderChecks.Run()) Environment.ExitCode = 1;
+
 
 static class DelayCheck
 {
