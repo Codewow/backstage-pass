@@ -5,7 +5,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>BackstagePass</AssemblyName>
     <RootNamespace>BackstagePass</RootNamespace>
-    <Version>0.6.1</Version>
+    <Version>0.6.2</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

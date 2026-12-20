@@ -130,7 +130,7 @@ internal static class AlbumArt
     static Texture2D Decode(byte[] data)
     {
         var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true);   // mips: smooth Blit downscale, smooth small covers
-        if (!ImageConversion.LoadImage(tex, (Il2CppStructArray<byte>)data, false)) { UnityEngine.Object.Destroy(tex); return null; }
+        if (!ImageICalls.LoadImage(tex, data)) { UnityEngine.Object.Destroy(tex); return null; }
         int w = tex.width, h = tex.height;
         if (w <= MaxSize && h <= MaxSize) { tex.Apply(false, true); return tex; }
 
