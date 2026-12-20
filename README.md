@@ -4,6 +4,14 @@ A fan-made BepInEx 6 (IL2CPP) plugin that adds your own songs, in the community 
 
 Unofficial and not affiliated with or endorsed by the game's developers or publisher.
 
+## Screenshots
+
+![Custom songs in the music library, sorted in with the built-in ones.](docs/screenshots/song-library.jpg)
+*Custom songs in the music library, sorted in with the built-in ones.*
+
+![A custom chart playing in a stock venue.](docs/screenshots/custom-song-gameplay.jpg)
+*A custom chart playing in a stock venue.*
+
 ## What it does / doesn't do
 
 - Scans your songs folder, merges the songs into the game's in-memory song list, and supplies charts and audio for them when one is played.
