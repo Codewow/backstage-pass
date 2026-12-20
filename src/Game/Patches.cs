@@ -71,11 +71,24 @@ internal static class Patches
             postfix: new HarmonyMethod(typeof(Patches), nameof(LoadSongsPostfix)));
 
         // 2b. SongManager.GetSongNode indexes a dictionary of built-in package nodes and throws for our ids
-        //     (breaks the music-library list items). Every caller null-checks, so return null for ours.
+        //     (breaks the music-library list items). Answer ours ourselves.
         var mgr = AccessTools.TypeByName("RebirthClient.Common.Song.SongManager");
         var gsn = mgr == null ? null : AccessTools.Method(mgr, "GetSongNode");
         if (gsn != null) h.Patch(gsn, prefix: new HarmonyMethod(typeof(Patches), nameof(GetSongNodePrefix)));
         else Plugin.L.LogWarning("SongManager.GetSongNode not found");
+
+        // 2b'. Album art: GetSongNode answers custom ids with a stand-in node carrying the cover (see AlbumArt).
+        //      Song-list rows also ask for the node when they are built; there we only prefetch the image file.
+        AlbumArt.Init();
+        try
+        {
+            var sli = AccessTools.TypeByName("RebirthClient.Menu.MusicLibrary.SongListItem");
+            var init = sli == null ? null : AccessTools.Method(sli, "Initialize");
+            if (init != null) h.Patch(init, prefix: new HarmonyMethod(typeof(AlbumArt), nameof(AlbumArt.ListItemInitPrefix)),
+                postfix: new HarmonyMethod(typeof(AlbumArt), nameof(AlbumArt.ListItemInitPostfix)));
+            else Plugin.L.LogWarning("SongListItem.Initialize not found; covers are decoded when a row is built");
+        }
+        catch (Exception e) { Plugin.L.LogWarning("Song list prefetch hook failed: " + e.Message); }
 
         // 2c. Placeholder parts: an instrument the Clone Hero chart doesn't have
         //     would make the game refuse to spawn that player. Report those tracks of OUR chart as
@@ -248,7 +261,12 @@ internal static class Patches
 
     static readonly HashSet<IntPtr> Placeholders = new();
 
-    static bool SkipWhenCustomPrefix() => !PlayingCustom;
+    /// <summary>Lip sync: skip the mouth animation for a custom song unless lip sync was generated for it
+    /// (the controller dereferences its data every frame).</summary>
+    static bool SkipWhenCustomPrefix() => !PlayingCustom || (_lipSyncSongId != null && _lipSyncSongId == _currentCustomId);
+
+    static volatile string _currentCustomId, _lipSyncSongId;
+    public static bool GenerateLipSync = true;
 
     static bool PlaceholderIsEmptyPrefix(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase __instance, ref bool __result)
     {
@@ -262,7 +280,8 @@ internal static class Patches
     static bool GetSongNodePrefix(string id, ref RebirthClient.Common.Song.SongNode __result)
     {
         if (id == null || !id.StartsWith("cs_")) return true;
-        __result = null;
+        var song = CustomSongs.Get(id);
+        __result = song == null ? null : AlbumArt.NodeFor(song);
         return false;
     }
 
@@ -273,23 +292,14 @@ internal static class Patches
         var id = SongId(__instance);
         var song = CustomSongs.Get(id);
         PlayingCustom = song != null;
+        _currentCustomId = song?.Id;
         if (song == null) return true;
         try
         {
-            var model = song.IsMidi ? MidiReader.Read(song.ChartPath) : ChartFileReader.Read(song.ChartPath);
-            var slots = PartChoice.For(song);
-            var pc = ChartProcessor.Process(model, new ChartOptions
-            {
-                Lead = slots.Lead, BassSlot = slots.Bass, Pad = slots.Pad,
-                ProDrums = song.IniBool("pro_drums"),
-                FiveLaneDrums = song.IniBool("five_lane_drums") == true,
-                EighthNoteHopo = song.IniBool("eighthnote_hopo") == true,
-                HopoThresholdTicks = song.IniLong("hopo_frequency", -1),
-                SustainCutoffTicks = song.IniLong("sustain_cutoff_threshold", -1),
-                Vocals = !(song.Ini.ContainsKey("diff_vocals") && song.DiffVocals < 0),
-                LyricsAsTalkies = SongLibrary.ChartLyricsAsTalkies,
-            });
-            if (song.DelayMs != 0) Plugin.L.LogWarning($"[{song.Name}] song.ini delay={song.DelayMs}ms is not applied yet");
+            var model = SongLibrary.ReadChart(song, Plugin.L.LogWarning);
+            if (song.DelayMs != 0) Plugin.L.LogInfo($"[{song.Name}] song.ini delay={song.DelayMs}ms applied to the chart timing");
+            var pc = ChartProcessor.Process(model, OptionsFor(song));
+            CountInClicks[song.Id] = CountIn.Clicks(pc);
             __result = GameChart.Build(pc);
             try
             {
@@ -324,6 +334,29 @@ internal static class Patches
         return false;
     }
 
+    /// <summary>Chart options from the song's song.ini and the [Parts] settings (shared by chart and count-in).</summary>
+    internal static ChartOptions OptionsFor(CustomSong song)
+    {
+        var slots = PartChoice.For(song);
+        return new ChartOptions
+        {
+            Lead = slots.Lead, BassSlot = slots.Bass, Pad = slots.Pad,
+            ProDrums = song.IniBool("pro_drums"),
+            FiveLaneDrums = song.IniBool("five_lane_drums") == true,
+            EighthNoteHopo = song.IniBool("eighthnote_hopo") == true,
+            HopoThresholdTicks = song.IniLong("hopo_frequency", -1),
+            SustainCutoffTicks = song.IniLong("sustain_cutoff_threshold", -1),
+            Vocals = !(song.Ini.ContainsKey("diff_vocals") && song.DiffVocals < 0),
+            LyricsAsTalkies = SongLibrary.ChartLyricsAsTalkies,
+        };
+    }
+
+    /// <summary>Count-in click times per song id, filled when the chart loads (the audio may load first: see <see cref="ClicksFor"/>).</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<(long Us, bool Accent)>> CountInClicks = new();
+
+    internal static List<(long Us, bool Accent)> ClicksFor(CustomSong song) =>
+        CountInClicks.GetOrAdd(song.Id, _ => CountIn.Clicks(ChartProcessor.Process(SongLibrary.ReadChart(song), OptionsFor(song))));
+
     static void ChartPostfix(GChart __result) => VenueProbe.LastChart = __result;
 
     static bool AudioPrefix(object __instance, ref SongAudio __result)
@@ -335,7 +368,7 @@ internal static class Patches
             float speed = (float)(__instance.GetType().GetProperty("speed")?.GetValue(__instance) ?? 1f);
             var excluded = new HashSet<Library.Stem>();
             if (__instance.GetType().GetProperty("excludedStems")?.GetValue(__instance) is IEnumerable<RebirthCommon.Info.SongStem> ex)
-                foreach (var s in ex) if ((int)s <= 7) excluded.Add((Library.Stem)(int)s);
+                foreach (var s in ex) if ((int)s <= 8) excluded.Add((Library.Stem)(int)s);
             __result = CustomAudio.Load(song, speed, excluded);
         }
         catch (Exception e)
@@ -348,8 +381,26 @@ internal static class Patches
 
     static bool LipSyncPrefix(object __instance, ref LipSyncData __result)
     {
-        if (CustomSongs.Get(SongId(__instance)) == null) return true;
+        var song = CustomSongs.Get(SongId(__instance));
+        if (song == null) return true;
         __result = null;
+        if (_lipSyncSongId == song.Id) _lipSyncSongId = null;
+        if (!GenerateLipSync || !song.HasVocals) return false;
+        try
+        {
+            var m = SongLibrary.ReadChart(song);
+            m.BuildTempoMap();
+            var keys = LipSyncGenerator.Generate(m, m.LeadVocalPart);
+            if (keys.Count == 0) return false;
+            __result = GameLipSync.Build(keys);
+            _lipSyncSongId = song.Id;
+            Plugin.L.LogInfo($"[{song.Name}] lip sync generated: {keys.Count} keys");
+        }
+        catch (Exception e)
+        {
+            __result = null;
+            Plugin.L.LogWarning($"[{song.Name}] lip sync not generated (mouth stays still): {e.Message}");
+        }
         return false;
     }
 }

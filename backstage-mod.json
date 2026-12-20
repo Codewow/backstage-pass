@@ -2,7 +2,7 @@
   "format": 1,
   "id": "backstagepass.songloader",
   "name": "Backstage Pass",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": "Codewow",
   "description": "Adds your own songs (song.ini + notes.chart/notes.mid + audio stems) to the game's song library, with venue light shows and gamepad charts. Custom songs stay offline.",
   "website": "https://github.com/Codewow/backstage-pass",

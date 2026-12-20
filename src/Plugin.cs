@@ -9,7 +9,7 @@ using BackstagePass.Game;
 
 namespace BackstagePass;
 
-[BepInPlugin(Guid, "Backstage Pass", "0.5.0")]
+[BepInPlugin(Guid, "Backstage Pass", "0.6.0")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.backstagepass";
@@ -34,6 +34,12 @@ public class Plugin : BasePlugin
             ".chart songs have lyrics but no vocal pitches: play each lyric as a spoken (talkie) note. Off = such songs have no vocals.").Value;
 
         CustomAudio.CacheDir = Path.Combine(Paths.CachePath, "BackstagePass");
+        CustomAudio.CountInEnabled = Config.Bind("General", "CountIn", true,
+            "Play stick clicks on the beats of the bar before the first note (like the built-in songs' count-in).").Value;
+        Game.Patches.GenerateLipSync = Config.Bind("General", "GenerateLipSync", true,
+            "Animate the singer's mouth from the lead vocal part's lyrics (custom songs have no lip-sync data).").Value;
+        AlbumArt.Enabled = Config.Bind("General", "AlbumArt", true,
+            "Show album.png / album.jpg from the song folder as the song's cover art.").Value;
 
         var h = new Harmony(Guid);
         if (!Game.Patches.Apply(h)) return;

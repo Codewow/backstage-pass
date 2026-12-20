@@ -31,6 +31,39 @@ internal static class CustomAudio
     [ThreadStatic] static bool _attached;
 
     public static string CacheDir;
+    public static bool CountInEnabled = true;
+    static bool _countInFailed;
+
+    /// <summary>
+    /// Feeds the song event's CountIn instrument (built-in songs carry a recorded count-in stem there) with
+    /// synthesized stick clicks on the beats of the bar before the first note. Any failure: no count-in.
+    /// </summary>
+    static void AddCountIn(IntPtr core, CustomSong song, Session session)
+    {
+        try
+        {
+            var clicks = Patches.ClicksFor(song);
+            if (clicks.Count == 0) { Plugin.L.LogInfo($"[{song.Name}] no count-in (first note too early)"); return; }
+            var key = string.Join(",", clicks.Select(c => c.Us / 1000 + (c.Accent ? "a" : "")));
+            var path = Path.Combine(CacheDir, "countin", $"{song.Id}_{Convert.ToHexString(SongLibrary.Md5(key)).Substring(0, 12)}.wav");
+            if (!File.Exists(path))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                StemMixer.PruneCache(Path.GetDirectoryName(path), 30);
+                File.WriteAllBytes(path + ".tmp", Charts.CountIn.RenderWav(clicks));
+                File.Move(path + ".tmp", path, true);
+            }
+            int r = Fmod.CreateSound(core, path, Fmod.MODE_CREATESTREAM | Fmod.MODE_2D | Fmod.MODE_LOOP_OFF | Fmod.MODE_ACCURATETIME, out var snd);
+            if (r != 0 || snd == IntPtr.Zero) throw new InvalidOperationException($"FMOD error {r}");
+            session.Sounds[Library.Stem.CountIn] = snd;
+            Plugin.L.LogInfo($"[{song.Name}] count-in: {clicks.Count} clicks, {clicks[0].Us / 1000}..{clicks[^1].Us / 1000} ms");
+        }
+        catch (Exception e)
+        {
+            if (!_countInFailed) Plugin.L.LogWarning($"[{song.Name}] count-in skipped: {e.Message}");
+            _countInFailed = true;
+        }
+    }
 
     public static SongAudio Load(CustomSong song, float speed, ISet<Library.Stem> excluded)
     {
@@ -51,6 +84,9 @@ internal static class CustomAudio
             session.Sounds[stem] = snd;
         }
         if (session.Sounds.Count == 0) throw new InvalidOperationException("no playable audio stems");
+        // Menu playback (library preview, music player) excludes the crowd stem; gameplay excludes nothing.
+        // Skip the count-in there: it is never heard and costs a chart parse per preview.
+        if (CountInEnabled && !excluded.Contains(Library.Stem.CountIn) && !excluded.Contains(Library.Stem.Crowd)) AddCountIn(core, song, session);
 
         var instance = RuntimeManager.CreateInstance(SongAudio._songEvent);
         Sessions[instance.handle] = session;
@@ -114,7 +150,7 @@ internal static class CustomAudio
                 // Ask the game itself; this thread belongs to FMOD so attach it to the IL2CPP domain first.
                 if (!_attached) { IL2CPP.il2cpp_thread_attach(IL2CPP.il2cpp_domain_get()); _attached = true; }
                 var gameStem = (int)SongAudio.ProgrammerInstrumentToStem(n);
-                if (gameStem >= 0 && gameStem <= 7) result = (Library.Stem)gameStem;
+                if (gameStem >= 0 && gameStem <= 8) result = (Library.Stem)gameStem;
             }
             catch (Exception e) { Plugin.L.LogWarning($"ProgrammerInstrumentToStem({n}) failed: {e.Message}"); }
 
@@ -127,7 +163,7 @@ internal static class CustomAudio
     static Library.Stem? Guess(string n)
     {
         n = n.ToLowerInvariant();
-        if (n.Contains("count")) return null;
+        if (n.Contains("count")) return Library.Stem.CountIn;
         if (n.Contains("crowd")) return Library.Stem.Crowd;
         if (n.Contains("vocal") || n.Contains("vox")) return Library.Stem.Vocals;
         if (n.Contains("drum")) return Library.Stem.Drums;
@@ -243,7 +279,7 @@ internal static class StemMixer
         w.Write("data"u8); w.Write((int)Math.Min(int.MaxValue, data));
     }
 
-    static void PruneCache(string dir, int keep)
+    internal static void PruneCache(string dir, int keep)
     {
         try
         {

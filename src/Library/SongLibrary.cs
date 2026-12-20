@@ -9,7 +9,9 @@ using System.Text.RegularExpressions;
 
 namespace BackstagePass.Library;
 
-public enum Stem { BackingTrack = 0, Guitar = 1, Bass = 2, Rhythm = 3, Keys = 4, Drums = 5, Vocals = 6, Crowd = 7 }
+public enum Stem { BackingTrack = 0, Guitar = 1, Bass = 2, Rhythm = 3, Keys = 4, Drums = 5, Vocals = 6, Crowd = 7,
+    /// <summary>Count-in clicks (synthesized; never a song file).</summary>
+    CountIn = 8 }
 
 public class CustomSong
 {
@@ -24,6 +26,8 @@ public class CustomSong
     public long PreviewStartMs;
     public long DelayMs;
     public bool HasGuitar, HasBass, HasDrums, HasKeys, HasVocals;
+    /// <summary>Highest HARMn track present (0-3). Harmonies are not playable in the game; HARM1 backs up a missing lead.</summary>
+    public int HarmonyParts;
     public int DiffGuitar = -1, DiffBass = -1, DiffDrums = -1, DiffKeys = -1, DiffVocals = -1;
     public readonly Dictionary<Stem, List<string>> Stems = new();
     public string AlbumArt;
@@ -104,6 +108,18 @@ public static class SongLibrary
         return s;
     }
 
+    /// <summary>
+    /// Reads a song's chart and applies its song.ini <c>delay</c> (see <see cref="Charts.ChartModel.ApplyDelay"/>).
+    /// <paramref name="log"/> receives a warning when the delay could not be applied.
+    /// </summary>
+    public static Charts.ChartModel ReadChart(CustomSong s, Action<string> log = null)
+    {
+        var m = s.IsMidi ? Charts.MidiReader.Read(s.ChartPath) : Charts.ChartFileReader.Read(s.ChartPath);
+        if (s.DelayMs != 0 && m.ApplyDelay(s.DelayMs * 1000) < 0)
+            log?.Invoke($"[{s.Name}] song.ini delay={s.DelayMs}ms could not be applied (notes start too early to move them earlier)");
+        return m;
+    }
+
     static void DetectInstruments(CustomSong s)
     {
         if (s.IsMidi)
@@ -117,6 +133,9 @@ public static class SongLibrary
                     case "PART DRUMS": s.HasDrums = true; break;
                     case "PART KEYS": s.HasKeys = true; break;
                     case "PART VOCALS": if (length > 64) s.HasVocals = true; break;   // many charts carry an empty one
+                    case "HARM1": case "PART HARM1": if (length > 64) { s.HasVocals = true; s.HarmonyParts = Math.Max(s.HarmonyParts, 1); } break;
+                    case "HARM2": case "PART HARM2": if (length > 64) s.HarmonyParts = Math.Max(s.HarmonyParts, 2); break;
+                    case "HARM3": case "PART HARM3": if (length > 64) s.HarmonyParts = Math.Max(s.HarmonyParts, 3); break;
                 }
             }
         }

@@ -106,7 +106,7 @@ public static class ChartProcessor
             pc.Pad4 = ToPad4(pc.Pad5);
         }
 
-        pc.Vocals = opt.Vocals ? VocalProcessor.Build(m, m.Vocals, opt.LyricsAsTalkies) : new OutVocals();
+        pc.Vocals = opt.Vocals ? VocalProcessor.Build(m, m.LeadVocalPart, opt.LyricsAsTalkies) : new OutVocals();
 
         BuildTimeSigs(m, pc);
         BuildBeats(m, pc);

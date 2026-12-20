@@ -331,3 +331,207 @@ static string CheckVocals(OutVocals v)
     if (li != v.Lyrics.Count) return $"{v.Lyrics.Count - li} lyrics left over";
     return null;
 }
+
+// ---- song.ini delay: every timed element moves by exactly the delay ----
+{
+    var lib5 = SongLibrary.Scan(root, _ => { });
+    var real = lib5.Where(s => s.DelayMs != 0).ToList();
+    Console.WriteLine($"\nDELAY: songs with song.ini delay={real.Count}: " + string.Join(", ", real.Select(s => $"{s.Name} ({s.DelayMs} ms)")));
+    int cases = 0, bad = 0, notApplied = 0; long worst = 0; var dproblems = new List<string>();
+    var jobs = real.Select(s => (s, s.DelayMs)).ToList();
+    for (int i = 0; i < lib5.Count; i += 15)
+        foreach (var d in new long[] { 730, 13435, -300 }) jobs.Add((lib5[i], d));
+    foreach (var (s, delayMs) in jobs)
+    {
+        try
+        {
+            var a = s.IsMidi ? MidiReader.Read(s.ChartPath) : ChartFileReader.Read(s.ChartPath);
+            var b = s.IsMidi ? MidiReader.Read(s.ChartPath) : ChartFileReader.Read(s.ChartPath);
+            if (b.ApplyDelay(delayMs * 1000) < 0) { notApplied++; continue; }
+            cases++;
+            var opt = new ChartOptions { Vocals = true };
+            var pa = ChartProcessor.Process(a, opt); var pb = ChartProcessor.Process(b, opt);
+            var ta = DelayCheck.Times(pa, a); var tb = DelayCheck.Times(pb, b);
+            string err = null;
+            if (ta.Count != tb.Count) err = $"element count {ta.Count} -> {tb.Count}";
+            long tol = 2 + b.LastTick / Math.Max(1, b.Resolution) / 1000;   // tempo rounding: < 1 µs per inserted quarter
+            for (int k = 0; err == null && k < ta.Count; k++)
+            {
+                if (ta[k].Kind != tb[k].Kind) { err = $"kind {ta[k].Kind} vs {tb[k].Kind}"; break; }
+                long diff = tb[k].Us - ta[k].Us - delayMs * 1000;
+                worst = Math.Max(worst, Math.Abs(diff));
+                if (Math.Abs(diff) > Math.Max(tol, 50)) err = $"{ta[k].Kind} at {ta[k].Us / 1000} ms moved by {(tb[k].Us - ta[k].Us) / 1000.0:F3} ms";
+            }
+            // beat map: the original beats are the tail, the lead-in has beats from 0
+            if (err == null && delayMs > 0)
+            {
+                if (pb.Beats.Count < pa.Beats.Count) err = "beats lost";
+                else
+                {
+                    int off = pb.Beats.Count - pa.Beats.Count;
+                    for (int k = 0; k < pa.Beats.Count && err == null; k++)
+                        if (Math.Abs(pb.Beats[off + k].Us - pa.Beats[k].Us - delayMs * 1000) > 50) err = $"beat {k} moved by {(pb.Beats[off + k].Us - pa.Beats[k].Us) / 1000.0:F3} ms";
+                    if (pb.Beats[0].Us != 0) err = "lead-in beats do not start at 0";
+                    for (int k = 1; k <= off && err == null; k++) if (pb.Beats[k].Us <= pb.Beats[k - 1].Us) err = "lead-in beats not increasing";
+                }
+            }
+            if (err != null) { bad++; if (dproblems.Count < 15) dproblems.Add($"{s.Name} delay={delayMs}: {err}"); }
+        }
+        catch (Exception e) { bad++; dproblems.Add($"FAIL {s.Name} delay={delayMs}: {e.Message}"); }
+    }
+    Console.WriteLine($"  cases={cases} (real + synthetic +730/+13435/-300 ms on every 15th song), mismatches={bad}, negative delay not applicable={notApplied}, worst rounding={worst} us");
+    foreach (var p in dproblems) Console.WriteLine("  " + p);
+    foreach (var s in real)
+    {
+        var m0 = s.IsMidi ? MidiReader.Read(s.ChartPath) : ChartFileReader.Read(s.ChartPath); m0.BuildTempoMap();
+        var m1 = SongLibrary.ReadChart(s, Console.WriteLine); m1.BuildTempoMap();
+        Console.WriteLine($"  {s.Name}: first event {m0.TickToUs(m0.FirstEventTick()) / 1000} ms -> {m1.TickToUs(m1.FirstEventTick()) / 1000} ms, tempos {m0.Tempos.Count} -> {m1.Tempos.Count}, audio {s.LengthMs} ms");
+    }
+}
+
+// ---- count-in clicks ----
+{
+    var lib6 = SongLibrary.Scan(root, _ => { });
+    int with = 0, none = 0, cbad = 0; var hist = new int[CountIn.MaxClicks + 1];
+    foreach (var s in lib6)
+    {
+        try
+        {
+            var m = SongLibrary.ReadChart(s);
+            var pc = ChartProcessor.Process(m, new ChartOptions());
+            var c = CountIn.Clicks(pc);
+            long first = CountIn.FirstNoteUs(pc);
+            if (c.Count == 0) { none++; continue; }
+            with++; hist[c.Count]++;
+            string err = c.Count > CountIn.MaxClicks || c.Count < CountIn.MinClicks ? "click count" : null;
+            for (int i = 0; err == null && i < c.Count; i++)
+            {
+                if (c[i].Us < 0) err = "click before 0";
+                else if (c[i].Us > first - CountIn.MinLeadUs) err = "click not before the first note";
+                else if (i > 0 && c[i].Us <= c[i - 1].Us) err = "clicks not increasing";
+            }
+            if (err == null && s.DelayMs != 0)
+            {
+                var wav = CountIn.RenderWav(c);
+                if (wav.Length < 44 || BitConverter.ToInt32(wav, 40) != wav.Length - 44) err = "bad wav";
+                Console.WriteLine($"  count-in {s.Name} (delay {s.DelayMs} ms): first note {first / 1000} ms, clicks at {string.Join(", ", c.Select(x => x.Us / 1000))} ms, wav {wav.Length / 1024} KB");
+            }
+            if (err != null) { cbad++; if (cbad <= 10) Console.WriteLine($"  COUNT-IN {s.Name}: {err}"); }
+        }
+        catch (Exception e) { cbad++; if (cbad <= 10) Console.WriteLine($"  COUNT-IN FAIL {s.Name}: {e.Message}"); }
+    }
+    Console.WriteLine($"\nCOUNT-IN: songs with clicks={with}, none (first note too early)={none}, problems={cbad}, clicks per song: " + string.Join(" ", Enumerable.Range(CountIn.MinClicks, CountIn.MaxClicks - CountIn.MinClicks + 1).Select(n => $"{n}={hist[n]}")));
+}
+
+// ---- album art files ----
+{
+    var lib7 = SongLibrary.Scan(root, _ => { });
+    int found = 0, png = 0, jpg = 0, progressive = 0, big = 0, unreadable = 0;
+    foreach (var s in lib7)
+    {
+        if (s.AlbumArt == null) continue;
+        found++;
+        var info = ArtCheck.Probe(System.IO.File.ReadAllBytes(s.AlbumArt));
+        if (info.Kind == "png") png++; else if (info.Kind == "jpeg") jpg++;
+        else { unreadable++; if (unreadable <= 5) Console.WriteLine($"  ART unreadable ({info.Kind}): {s.AlbumArt}"); continue; }
+        if (info.Progressive) progressive++;
+        if (info.W > 512 || info.H > 512) big++;
+        if (info.W <= 0 || info.H <= 0) { unreadable++; if (unreadable <= 5) Console.WriteLine($"  ART no size: {s.AlbumArt}"); }
+    }
+    Console.WriteLine($"\nALBUM ART: songs={lib7.Count} with art={found} (png={png}, jpeg={jpg}, progressive jpeg={progressive}), larger than 512 px (downscaled)={big}, not PNG/JPEG or no size={unreadable}");
+}
+
+// ---- harmonies (the game has no harmony mode; HARM1 stands in for a missing lead part) ----
+{
+    var lib8 = SongLibrary.Scan(root, _ => { });
+    int harmSongs = 0, h2 = 0, h3 = 0, fallback = 0, hbad = 0, parsedParts = 0;
+    foreach (var s in lib8.Where(x => x.IsMidi))
+    {
+        try
+        {
+            var m = SongLibrary.ReadChart(s);
+            int parts = m.Harmonies.Count(h => h.HasNotes);
+            if (parts == 0) { if (s.HarmonyParts > 0) { hbad++; Console.WriteLine($"  HARM detected but empty: {s.Name}"); } continue; }
+            harmSongs++; parsedParts += parts;
+            if (m.Harmonies[1].HasNotes) h2++;
+            if (m.Harmonies[2].HasNotes) h3++;
+            if (s.HarmonyParts < 1) { hbad++; Console.WriteLine($"  HARM not detected by the scanner: {s.Name}"); }
+            // every harmony part converts cleanly with the lead-vocal pipeline
+            foreach (var h in m.Harmonies.Where(h => h.HasNotes))
+            {
+                m.BuildTempoMap();
+                var v = VocalProcessor.Build(m, h, false);
+                var err = v.Any ? CheckVocals(v) : "no output";
+                if (err != null) { hbad++; if (hbad <= 10) Console.WriteLine($"  HARM STRUCT {s.Name}: {err}"); }
+            }
+            if (!ReferenceEquals(m.LeadVocalPart, m.Vocals))
+            {
+                fallback++;
+                var pc = ChartProcessor.Process(m, new ChartOptions());
+                if (!pc.Vocals.Any || CheckVocals(pc.Vocals) != null) { hbad++; Console.WriteLine($"  HARM1 fallback failed: {s.Name}"); }
+                if (!s.HasVocals) { hbad++; Console.WriteLine($"  HARM1-only song not marked as having vocals: {s.Name}"); }
+            }
+        }
+        catch (Exception e) { hbad++; Console.WriteLine($"  HARM FAIL {s.Name}: {e.Message}"); }
+    }
+    Console.WriteLine($"\nHARMONIES: songs with HARM tracks={harmSongs} (2+ parts={h2}, 3 parts={h3}, parts converted={parsedParts}), HARM1 used as lead (no PART VOCALS notes)={fallback}, problems={hbad}");
+}
+
+// ---- generated lip sync ----
+LipSyncChecks.Run(SongLibrary.Scan(root, _ => { }));
+
+
+static class DelayCheck
+{
+    public static List<(string Kind, long Us)> Times(ProcessedChart pc, ChartModel m)
+    {
+        var r = new List<(string, long)>();
+        void G(string n, OutGuitar g)
+        {
+            if (g == null) return;
+            foreach (var x in g.StarPower) { r.Add((n + " sp", x.StartUs)); r.Add((n + " sp end", x.EndUs)); }
+            foreach (var x in g.Solos) { r.Add((n + " solo", x.StartUs)); r.Add((n + " solo end", x.EndUs)); }
+            foreach (var d in g.Diffs) { foreach (var x in d.Notes) r.Add((n + " note", x.Us)); foreach (var x in d.Sustains) r.Add((n + " sustain", x.EndUs)); }
+        }
+        G("guitar", pc.Guitar); G("bass", pc.Bass); G("pad5", pc.Pad5); G("pad4", pc.Pad4);
+        foreach (var d in pc.Drums.Diffs) foreach (var x in d) r.Add(("drum", x.Us));
+        foreach (var l in new[] { pc.Drums.StarPower, pc.Drums.Solos, pc.Drums.Activations }) foreach (var x in l) { r.Add(("drum range", x.StartUs)); r.Add(("drum range end", x.EndUs)); }
+        var v = pc.Vocals;
+        foreach (var x in v.Spline) r.Add(("vocal spline", x.Us));
+        foreach (var x in v.Lyrics) r.Add(("lyric", x.Us));
+        foreach (var x in v.Phrases) { r.Add(("phrase", x.StartUs)); r.Add(("phrase end", x.EndUs)); }
+        foreach (var l in new[] { v.StarPower, v.RangeShifts, v.PowerWindows }) foreach (var x in l) { r.Add(("vocal range", x.StartUs)); r.Add(("vocal range end", x.EndUs)); }
+        foreach (var l in new[] { v.LyricShifts, v.PlayablePercussion, v.SoundOnlyPercussion }) foreach (var x in l) r.Add(("vocal time", x));
+        foreach (var x in m.Sections) r.Add(("section", m.TickToUs(x.Tick)));
+        foreach (var x in m.VenueText) r.Add(("venue", m.TickToUs(x.Tick)));
+        r.Add(("note end", pc.NoteEndUs));
+        return r;
+    }
+}
+
+static class ArtCheck
+{
+    /// <summary>Image kind and size from the file header (PNG IHDR / JPEG SOFn).</summary>
+    public static (string Kind, int W, int H, bool Progressive) Probe(byte[] b)
+    {
+        if (b.Length > 24 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G')
+            return ("png", (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19], (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23], false);
+        if (b.Length > 4 && b[0] == 0xFF && b[1] == 0xD8)
+        {
+            int i = 2;
+            while (i + 9 < b.Length)
+            {
+                if (b[i] != 0xFF) { i++; continue; }
+                byte mk = b[i + 1];
+                if (mk == 0xFF) { i++; continue; }
+                if (mk == 0xD8 || mk == 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { i += 2; continue; }
+                int len = (b[i + 2] << 8) | b[i + 3];
+                if (mk >= 0xC0 && mk <= 0xCF && mk != 0xC4 && mk != 0xC8 && mk != 0xCC)
+                    return ("jpeg", (b[i + 7] << 8) | b[i + 8], (b[i + 5] << 8) | b[i + 6], mk == 0xC2);
+                i += 2 + len;
+            }
+            return ("jpeg", 0, 0, false);
+        }
+        return (b.Length > 3 ? $"{b[0]:X2}{b[1]:X2}{b[2]:X2}" : "empty", 0, 0, false);
+    }
+}

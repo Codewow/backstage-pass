@@ -53,9 +53,9 @@ public static class MidiReader
                 case "PART KEYS": ReadGuitar(m.Keys, evs); break;
                 case "PART DRUMS": ReadDrums(m.Drums, evs); break;
                 case "PART VOCALS": ReadVocals(m.Vocals, evs); break;
-                case "HARM1": ReadVocals(m.Harmonies[0], evs); break;
-                case "HARM2": ReadVocals(m.Harmonies[1], evs); break;
-                case "HARM3": ReadVocals(m.Harmonies[2], evs); break;
+                case "HARM1": case "PART HARM1": ReadVocals(m.Harmonies[0], evs); break;
+                case "HARM2": case "PART HARM2": ReadVocals(m.Harmonies[1], evs); break;
+                case "HARM3": case "PART HARM3": ReadVocals(m.Harmonies[2], evs); break;
                 case "EVENTS": ReadEvents(m, evs); break;
                 case "VENUE": ReadVenue(m, evs); break;
             }
