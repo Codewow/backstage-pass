@@ -74,10 +74,14 @@ internal static class CustomAudio
         var stems = Library.PartChoice.RouteStems(song, slots);
         if (!ReferenceEquals(stems, song.Stems))
             Plugin.L.LogInfo($"[{song.Name}] audio routed for lead={slots.Lead}, bass={slots.Bass}: " + string.Join(", ", stems.Select(kv => $"{kv.Key}<-{string.Join("+", kv.Value.Select(Path.GetFileNameWithoutExtension))}")));
-        foreach (var (stem, files) in stems)
+        // The game's FMOD has no Opus codec (FMOD_ERR_FORMAT): .opus stems are decoded to cached WAVs first.
+        var opus = OpusCache.GetAll(stems.Where(kv => !excluded.Contains(kv.Key)).SelectMany(kv => kv.Value).Where(OpusCache.IsOpus),
+            m => Plugin.L.LogInfo($"[{song.Name}] {m}"), m => Plugin.L.LogWarning($"[{song.Name}] {m}"));
+        foreach (var (stem, originals) in stems)
         {
             if (excluded.Contains(stem)) continue;
-            var path = files.Count == 1 ? files[0] : StemMixer.Mix(core, files, Path.Combine(CacheDir, $"{song.Id}_{string.Join("_", files.Select(Path.GetFileNameWithoutExtension))}.wav"));
+            var files = originals.Select(f => opus.TryGetValue(f, out var wav) && wav != null ? wav : f).ToList();
+            var path = files.Count == 1 ? files[0] : StemMixer.Mix(core, files, Path.Combine(CacheDir, $"{song.Id}_{string.Join("_", originals.Select(Path.GetFileNameWithoutExtension))}.wav"));
             if (path == null) continue;
             int r = Fmod.CreateSound(core, path, Fmod.MODE_CREATESTREAM | Fmod.MODE_2D | Fmod.MODE_LOOP_OFF | Fmod.MODE_ACCURATETIME, out var snd);
             if (r != 0 || snd == IntPtr.Zero) { Plugin.L.LogWarning($"[{song.Name}] could not open {Path.GetFileName(path)} for {stem} (FMOD error {r})"); continue; }

@@ -480,6 +480,9 @@ static string CheckVocals(OutVocals v)
 // ---- generated lip sync ----
 LipSyncChecks.Run(SongLibrary.Scan(root, _ => { }));
 
+// ---- Opus decoding (the game's FMOD has no Opus codec) ----
+if (!OpusChecks.Run(root)) Environment.ExitCode = 1;
+
 
 static class DelayCheck
 {

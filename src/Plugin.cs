@@ -9,7 +9,7 @@ using BackstagePass.Game;
 
 namespace BackstagePass;
 
-[BepInPlugin(Guid, "Backstage Pass", "0.6.0")]
+[BepInPlugin(Guid, "Backstage Pass", "0.6.1")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.backstagepass";
@@ -18,6 +18,7 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         L = Log;
+        AppDomain.CurrentDomain.AssemblyResolve += ResolveBundled;
 
         var defaultFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Clone Hero", "Songs");
         var folder = Config.Bind("General", "SongsFolder", defaultFolder,
@@ -34,6 +35,10 @@ public class Plugin : BasePlugin
             ".chart songs have lyrics but no vocal pitches: play each lyric as a spoken (talkie) note. Off = such songs have no vocals.").Value;
 
         CustomAudio.CacheDir = Path.Combine(Paths.CachePath, "BackstagePass");
+        Library.OpusCache.Dir = Path.GetFullPath(Path.Combine(CustomAudio.CacheDir, "opus"));
+        Library.OpusCache.MaxBytes = Math.Max(256, Config.Bind("General", "OpusCacheMB", 1500,
+            "Opus stems (.opus) are converted to WAV once (the game's audio engine can't play Opus) and kept in BepInEx\\cache\\BackstagePass\\opus. " +
+            "Least recently played files are deleted to keep that folder under this size (MB).").Value) * (1L << 20);
         CustomAudio.CountInEnabled = Config.Bind("General", "CountIn", true,
             "Play stick clicks on the beats of the bar before the first note (like the built-in songs' count-in).").Value;
         Game.Patches.GenerateLipSync = Config.Bind("General", "GenerateLipSync", true,
@@ -49,5 +54,19 @@ public class Plugin : BasePlugin
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         CustomSongs.BeginScan(folder, extras);
         L.LogInfo($"Custom songs enabled. Folder: {folder}");
+    }
+
+    /// <summary>Loads libraries shipped next to this plugin (Concentus, the Opus decoder) if nothing else resolved them.</summary>
+    static System.Reflection.Assembly ResolveBundled(object sender, ResolveEventArgs args)
+    {
+        try
+        {
+            var name = new System.Reflection.AssemblyName(args.Name).Name;
+            if (name != "Concentus") return null;
+            var dir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
+            var path = string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, name + ".dll");
+            return path != null && File.Exists(path) ? System.Reflection.Assembly.LoadFrom(path) : null;
+        }
+        catch { return null; }
     }
 }

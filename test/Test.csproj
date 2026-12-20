@@ -9,4 +9,9 @@
     <Compile Include="..\src\Charts\*.cs" />
     <Compile Include="..\src\Library\*.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The same Concentus build the plugin ships (netstandard2.0, pure managed), not the net8.0 one. -->
+    <PackageReference Include="Concentus" Version="2.2.3" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
+    <Reference Include="Concentus" HintPath="$(PkgConcentus)\lib\netstandard2.0\Concentus.dll" />
+  </ItemGroup>
 </Project>
