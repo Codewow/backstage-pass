@@ -17,17 +17,18 @@ Unofficial and not affiliated with or endorsed by the game's developers or publi
 - Venue shows: lighting cues from the chart's VENUE track are mapped to the game's palettes; otherwise moods, palettes and camera cuts are generated from sections. A `backstage_venue.json` sidecar (see `docs/venue-sidecar.md`) overrides both.
 - Don't use custom songs in online multiplayer.
 
-## Install (easy)
+## Install
 
-1. Download the latest `BackstagePass-<version>.zip` from Releases and extract it anywhere.
-2. Close the game and double-click **`Install.bat`**. It:
-   - finds the game through Steam (or asks you for the folder),
-   - installs BepInEx 6 if needed (downloaded from builds.bepinex.dev, SHA-256 verified),
-   - installs the plugins,
-   - finds your songs folder (`Documents\Clone Hero\Songs` or similar, or asks you).
-3. Start the game from Steam. The first start after installing BepInEx takes a minute or two longer.
+1. Install the **Backstage Pass Mod Manager** first: download `BackstagePass-Setup-<version>.zip` from
+   [its releases](https://github.com/Codewow/backstage-pass-mod-manager/releases), extract it and run `Install.bat`
+   (finds the game through Steam, installs BepInEx 6 with a verified download, and finds your songs folder,
+   e.g. `Documents\Clone Hero\Songs`).
+2. Download `backstagepass.songloader-<version>.zip` from this repo's Releases and drop it, still zipped, into the
+   game's `Mods` folder.
+3. Start the game from Steam. Your songs appear in the music library.
 
-To update, run the new `Install.bat`. To remove, run `Uninstall.bat` (your songs are never touched).
+To update, replace the zip in `Mods`. To remove, delete it (or use the mod manager's **Remove**); your songs are
+never touched.
 
 Settings live in `BepInEx/config/local.backstagepass.cfg`: `SongsFolder`, `Enabled` (set `false` to turn the mod off), `CountIn`, `GenerateLipSync`, `AlbumArt`.
 
@@ -37,7 +38,7 @@ Requires the .NET 8 SDK (plugins target net6.0) and the game with BepInEx instal
 
 1. Copy `local.props.example` to `local.props` and set `GameDir` to the game folder (`local.props` is not committed).
 2. `dotnet build src -c Release` (add `-p:InstallToGame=true` to copy the DLL into the game, with the game closed).
-3. `powershell -File installer/pack.ps1` builds the release zip into `dist/`.
+3. Package it with the mod manager's `tools/pack-mod.ps1 -Manifest backstage-mod.json -Plugin src/bin/Release/net6.0/BackstagePass.dll -Out dist`.
 
 ## Layout
 
@@ -46,9 +47,8 @@ Requires the .NET 8 SDK (plugins target net6.0) and the game with BepInEx instal
 | `src/Charts` | `.mid` / `.chart` parsers and note processing (HOPOs, sustains, pro drums) |
 | `src/Library` | Song folder scanner, stem detection, Ogg duration, manifest JSON |
 | `src/Game` | Harmony patches, in-game chart builder, FMOD programmer-sound audio |
-| `test/` | Offline console test: parses an entire songs folder |
+| `test/` | Offline console test: parses an entire songs folder (`dotnet run --project test -c Release -- <songs folder>` or set `SONGS_DIR`) |
 | `reflect/` | Dumps interop type members (dev aid; set `GAME_DIR`) |
-| `installer/` | `Install.bat` / `Uninstall.bat` scripts and the release packer |
 
 ## Known limitations
 
