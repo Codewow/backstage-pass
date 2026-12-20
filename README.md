@@ -48,4 +48,10 @@ Requires the .NET 8 SDK (plugins target net6.0) and the game with BepInEx instal
 
 ## Known limitations
 
-- `song.ini` `delay` not applied; no harmony vocals or lip sync (a song without vocals gets an empty placeholder lane); no album art; pad (gamepad) tracks empty; no count-in.
+- `song.ini` `delay` is not applied yet (a warning is logged for songs that set it).
+- Lead vocals and lyrics are supported; harmony parts (HARM1-3) are read but not played yet, and there is no lip sync.
+  A song with no vocal part at all gets an empty placeholder vocal lane.
+- Album art is found but not shown in the game yet.
+- No count-in.
+- Gamepad (5-lane and 4-lane) charts are generated from the chosen lead part (guitar, bass or keys, see `[Parts]`);
+  open notes are dropped, and 4-lane keeps chord sizes and note direction but merges five frets into four.
